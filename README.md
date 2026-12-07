@@ -4,7 +4,7 @@
 
 **Simple words, with evidence, for every text your users read. In every language.**
 
-[![Yerli üretim](https://img.shields.io/badge/%F0%9F%A4%9D-YERL%C4%B0%20%C3%9CRET%C4%B0M-red)](https://github.com/erayendes) [![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-D97757?logo=claude&logoColor=white)](#install) [![Codex plugin](https://img.shields.io/badge/Codex-plugin-black?logo=openaigym&logoColor=white)](#install) [![Antigravity skill](assets/antigravity-badge.svg)](#install) [![Cursor skill](https://img.shields.io/badge/Cursor-skill-black?logo=cursor&logoColor=white)](#install) [![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![Yerli üretim](https://img.shields.io/badge/%F0%9F%A4%9D-YERL%C4%B0%20%C3%9CRET%C4%B0M-red)](https://github.com/erayendes) [![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-D97757?logo=claude&logoColor=white)](#install) [![Codex plugin](https://img.shields.io/badge/Codex-plugin-black?logo=openaigym&logoColor=white)](#install) [![Antigravity skill](assets/antigravity-badge.svg)](#install) [![Cursor skill](https://img.shields.io/badge/Cursor-skill-black?logo=cursor&logoColor=white)](#install) [![npm](https://img.shields.io/npm/v/tamirci?logo=npm&color=CB3837)](https://www.npmjs.com/package/tamirci) [![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 When a coding agent writes a changelog, a What's New note, a store listing, a README or a UI string, it picks words by feel: "platform", "utilize", "leverage". People do not use those words, and they do not search for them. tamirci makes the agent check each key word against real use in that language, use the form people use most, and put the evidence in the commit.
 
