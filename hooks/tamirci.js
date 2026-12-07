@@ -71,7 +71,8 @@ function shellWrites(command) {
   if (!cmd) return [];
   const files = [...cmd.matchAll(/(?:^|[^<>&\d])>>?\s*(['"]?)([^\s'";|&<>()]+)\1/g)].map((m) => m[2]);
   if (/\b(sed|perl)\s+(-\w+\s+)*-i|\btee\b|\b(cp|mv|rsync|install)\s|\bopen\(|writeFile|write_text|\.write\(/.test(cmd)) {
-    for (const m of cmd.matchAll(/[\w.~/@-]*[\w-]\.[a-z]{2,11}\b|[\w.~/@-]*\b(?:README|CHANGELOG|CHANGES|HISTORY|NEWS)\b[\w.]*/gi)) files.push(m[0]);
+    // Bare names only in capitals, so words like "changelog" in a string are not taken for files.
+    for (const m of cmd.matchAll(/[\w.~/@-]*[\w-]\.[a-z]{2,11}\b|[\w.~/@-]*\b(?:README|CHANGELOG|CHANGES|HISTORY|NEWS)\b(?!\.)/g)) files.push(m[0]);
   }
   return files;
 }
@@ -115,7 +116,8 @@ function onCommit(input) {
   if (msg === null || MARKER.test(msg)) return null; // editor commit or already noted
   // Staged files, plus tracked changes when the same command stages them (-a or git add).
   let files = git(cwd, ['diff', '--cached', '--name-only']);
-  if (/\bgit\b[^\n|;&]*\badd\b|\bcommit\b[^\n|;&]*\s-[a-z]*a/.test(cmd)) files += git(cwd, ['diff', '--name-only']);
+  // Also files this same command writes before it stages them: they are not changed yet when the gate runs.
+  if (/\bgit\b[^\n|;&]*\badd\b|\bcommit\b[^\n|;&]*\s-[a-z]*a/.test(cmd)) files += `${git(cwd, ['diff', '--name-only'])}\n${shellWrites(cmd).join('\n')}`;
   const hits = [...new Set(files.split('\n').filter(isUserFacing))];
   if (!hits.length) return null;
   return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: missingNote(hits) } };
