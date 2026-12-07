@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// tamirci hooks. One file, three events: `prompt` (UserPromptSubmit), `edit` (PostToolUse),
+// sasake hooks. One file, three events: `prompt` (UserPromptSubmit), `edit` (PostToolUse),
 // `commit` (PreToolUse on Bash). Reads the hook JSON on stdin, writes hook JSON on stdout.
 'use strict';
 const { execFileSync } = require('node:child_process');
@@ -7,8 +7,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const ROOT = process.env.CLAUDE_PLUGIN_ROOT || path.resolve(__dirname, '..');
-const CHECK = path.join(ROOT, 'skills', 'tamirci', 'scripts', 'check.py');
-const HOW = `Use the tamirci skill: check the key words in that language with \`uv run -q "${CHECK}" --lang <code> "a|b"\` (add --store <country> for App Store text), use the most common form, write short, simple sentences, and put a "Word choice (<lang>):" block in the commit body.`;
+const CHECK = path.join(ROOT, 'skills', 'sasake', 'scripts', 'check.py');
+const HOW = `Use the sasake skill: check the key words in that language with \`uv run -q "${CHECK}" --lang <code> "a|b"\` (add --store <country> for App Store text), use the most common form, write short, simple sentences, and put a "Word choice (<lang>):" block in the commit body.`;
 
 // Paths end users read. Matched against a lower-cased, forward-slash path.
 const USER_FACING = [
@@ -47,7 +47,7 @@ const MCP_VERB = /(create|update|set|put|patch|edit|write|upload|submit)/i;
 const MARKER = /^\s*(word choice|kelime seçimi)\b/im;
 
 function context(event, text) {
-  return { hookSpecificOutput: { hookEventName: event, additionalContext: `tamirci: ${text}` } };
+  return { hookSpecificOutput: { hookEventName: event, additionalContext: `sasake: ${text}` } };
 }
 
 function onPrompt(input) {
@@ -104,7 +104,7 @@ function commitMessage(cmd, cwd) {
 }
 
 function missingNote(hits) {
-  return `tamirci: this commit changes text end users read (${hits.slice(0, 5).join(', ')}${hits.length > 5 ? ', ...' : ''}) but its message has no "Word choice (<lang>):" block. ${HOW} For an edit with no word choice (typo, link, version), add "Word choice: none (<why>)". Then commit again.`;
+  return `sasake: this commit changes text end users read (${hits.slice(0, 5).join(', ')}${hits.length > 5 ? ', ...' : ''}) but its message has no "Word choice (<lang>):" block. ${HOW} For an edit with no word choice (typo, link, version), add "Word choice: none (<why>)". Then commit again.`;
 }
 
 function onCommit(input) {

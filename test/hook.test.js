@@ -5,7 +5,7 @@ const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { run, isUserFacing } = require('../hooks/tamirci.js');
+const { run, isUserFacing } = require('../hooks/sasake.js');
 
 const j = (o) => JSON.stringify(o);
 
@@ -20,7 +20,7 @@ test('user-facing paths', () => {
 });
 
 test('prompt reminder', () => {
-  assert.match(run('prompt', j({ prompt: "Write the What's New text for 2.5" })).hookSpecificOutput.additionalContext, /tamirci/);
+  assert.match(run('prompt', j({ prompt: "Write the What's New text for 2.5" })).hookSpecificOutput.additionalContext, /sasake/);
   assert.ok(run('prompt', j({ prompt: 'sürüm notlarını yaz' })));
   assert.strictEqual(run('prompt', j({ prompt: 'fix the crash in the parser' })), null);
 });
@@ -33,7 +33,7 @@ test('edit reminder', () => {
 });
 
 test('commit gate', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tamirci-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sasake-'));
   const g = (...a) => execFileSync('git', a, { cwd: dir, stdio: 'ignore' });
   g('init', '-q');
   fs.writeFileSync(path.join(dir, 'README.md'), 'Hello\n');
@@ -66,10 +66,10 @@ test('codex: apply_patch paths and argv commands', () => {
 });
 
 test('git commit-msg hook holds the commit in any agent', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tamirci-git-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sasake-git-'));
   const g = (...a) => execFileSync('git', a, { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   g('init', '-q'); g('config', 'user.email', 't@t'); g('config', 'user.name', 't');
-  execFileSync('node', [path.join(__dirname, '..', 'cli', 'tamirci.js'), 'git-hook'], { cwd: dir, stdio: 'ignore' });
+  execFileSync('node', [path.join(__dirname, '..', 'cli', 'sasake.js'), 'git-hook'], { cwd: dir, stdio: 'ignore' });
   fs.writeFileSync(path.join(dir, 'README.md'), 'Hi\n');
   g('add', 'README.md');
   assert.throws(() => g('commit', '-q', '-m', 'docs'), /Word choice/);

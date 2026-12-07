@@ -1,9 +1,9 @@
 ---
-name: tamirci
-description: Simple words, with evidence, for every text end users read, in every language. Use when writing or editing UI strings (Localizable.xcstrings, strings.xml, .arb, i18n/locales JSON), changelogs and release notes, App Store / Google Play "What's New", descriptions and metadata (fastlane), READMEs and docs/, website copy, notifications, emails, error and permission messages. Also when the user says tamirci, "plain language", "simpler words", "copy", "microcopy".
+name: sasake
+description: Simple words, with evidence, for every text end users read, in every language. Use when writing or editing UI strings (Localizable.xcstrings, strings.xml, .arb, i18n/locales JSON), changelogs and release notes, App Store / Google Play "What's New", descriptions and metadata (fastlane), READMEs and docs/, website copy, notifications, emails, error and permission messages. Also when the user says sasake, "plain language", "simpler words", "copy", "microcopy".
 ---
 
-# tamirci: simple words, with evidence
+# sasake: simple words, with evidence
 
 **Problem:** text written by taste picks words users do not know or do not search for ("platform", "utilize", "leverage").
 **Rule:** for each key word, use the form people use most; write short, simple sentences; put the evidence in the commit.
