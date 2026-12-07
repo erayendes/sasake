@@ -1,6 +1,11 @@
 node_modules/
 .DS_Store
 __pycache__/
-notes/
-temp/
-worktrees/
+
+# notes/, temp/ and worktrees/ stay in the repo, but their contents never go into git.
+/notes/*
+!/notes/README.md
+/temp/*
+!/temp/README.md
+/worktrees/*
+!/worktrees/README.md
