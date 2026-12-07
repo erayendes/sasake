@@ -52,7 +52,7 @@ test('commit gate', () => {
   assert.strictEqual(commit('git commit'), null, 'editor commit is not inspected');
   assert.strictEqual(commit('git status'), null);
 
-  g('commit', '-qm', 'base', '--no-verify');
+  g('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'base', '--no-verify');
   const same = commit(`python3 -c 'open("README.md","a").write("x")' && git commit -am "Update"`);
   assert.strictEqual(same?.hookSpecificOutput.permissionDecision, 'deny', 'edit and commit in one command');
   fs.rmSync(dir, { recursive: true, force: true });
