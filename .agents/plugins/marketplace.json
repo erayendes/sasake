@@ -1,0 +1,12 @@
+{
+  "name": "tamirci",
+  "interface": { "displayName": "tamirci" },
+  "plugins": [
+    {
+      "name": "tamirci",
+      "source": { "source": "url", "url": "https://github.com/erayendes/tamirci.git", "ref": "main" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "category": "Productivity"
+    }
+  ]
+}

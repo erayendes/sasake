@@ -1,0 +1,38 @@
+{
+  "name": "tamirci",
+  "version": "0.1.0",
+  "description": "Simple words, with evidence, in every language: checks each key word of user-facing text against real use, picks the form people use and search for, and puts the evidence in the commit. Hooks remind on prompts and edits, and hold a commit without a word-choice note.",
+  "author": {
+    "name": "Eray Endes",
+    "url": "https://github.com/erayendes"
+  },
+  "homepage": "https://github.com/erayendes/tamirci",
+  "repository": "https://github.com/erayendes/tamirci",
+  "license": "MIT",
+  "keywords": [
+    "copywriting",
+    "plain-language",
+    "localization",
+    "aso",
+    "seo",
+    "changelog"
+  ],
+  "skills": "./skills/",
+  "hooks": "./hooks/hooks.json",
+  "interface": {
+    "displayName": "tamirci",
+    "shortDescription": "Simple words, with evidence, for every text users read",
+    "category": "Productivity",
+    "capabilities": [
+      "Instructions",
+      "Lifecycle hooks"
+    ],
+    "websiteURL": "https://github.com/erayendes/tamirci",
+    "defaultPrompt": [
+      "Check the wording of this changelog with tamirci.",
+      "Write the What's New text with tamirci."
+    ],
+    "composerIcon": "./assets/icon.png",
+    "logo": "./assets/icon.png"
+  }
+}

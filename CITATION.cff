@@ -1,0 +1,21 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "tamirci"
+abstract: "Simple words, with evidence, for every text your users read: a skill and hooks for coding agents."
+type: software
+authors:
+  - family-names: "Endes"
+    given-names: "Eray"
+    alias: "erayendes"
+repository-code: "https://github.com/erayendes/tamirci"
+url: "https://github.com/erayendes/tamirci"
+license: MIT
+version: "0.1.0"
+date-released: "2026-12-07"
+keywords:
+  - claude-code
+  - codex
+  - agent-skills
+  - plain-language
+  - localization
+  - aso
