@@ -51,6 +51,10 @@ test('commit gate', () => {
   assert.strictEqual(commit('git commit -m "Fix typo\n\nKelime seçimi: yok (yazım düzeltmesi)"'), null);
   assert.strictEqual(commit('git commit'), null, 'editor commit is not inspected');
   assert.strictEqual(commit('git status'), null);
+
+  g('commit', '-qm', 'base', '--no-verify');
+  const same = commit(`python3 -c 'open("README.md","a").write("x")' && git commit -am "Update"`);
+  assert.strictEqual(same?.hookSpecificOutput.permissionDecision, 'deny', 'edit and commit in one command');
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -83,7 +87,9 @@ test('shell commands that write user-facing files', () => {
     'echo x | tee locales/de.json']) {
     assert.ok(edit(c), c);
   }
-  for (const c of ['cat README.md', 'grep -n foo README.md', 'echo hi > /tmp/out.txt', 'npm test', 'cat README.md > /tmp/copy']) {
+  assert.ok(edit('echo x | tee CHANGELOG'), 'bare capital file name');
+  for (const c of ['cat README.md', 'grep -n foo README.md', 'echo hi > /tmp/out.txt', 'npm test', 'cat README.md > /tmp/copy',
+    'python3 - <<EOF\nkw=["changelog","readme"]; open("package.json","w").write(s)\nEOF']) {
     assert.strictEqual(edit(c), null, c);
   }
 });
