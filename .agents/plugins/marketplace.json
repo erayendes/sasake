@@ -1,10 +1,10 @@
 {
-  "name": "tamirci",
-  "interface": { "displayName": "tamirci" },
+  "name": "sasake",
+  "interface": { "displayName": "sasake" },
   "plugins": [
     {
-      "name": "tamirci",
-      "source": { "source": "url", "url": "https://github.com/erayendes/tamirci.git", "ref": "main" },
+      "name": "sasake",
+      "source": { "source": "url", "url": "https://github.com/erayendes/sasake.git", "ref": "main" },
       "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
       "category": "Productivity"
     }

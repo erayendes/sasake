@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-// Installs the tamirci skill for agents without a plugin system, and the git commit-msg hook
+// Installs the sasake skill for agents without a plugin system, and the git commit-msg hook
 // that holds the same commit gate for any agent or person.
 const fs = require('node:fs');
 const os = require('node:os');
@@ -8,7 +8,7 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
 const ROOT = path.join(__dirname, '..');
-const SKILL = path.join(ROOT, 'skills', 'tamirci');
+const SKILL = path.join(ROOT, 'skills', 'sasake');
 const HOME = os.homedir();
 const TARGETS = [
   { id: 'claude', label: 'Claude Code', dir: path.join(HOME, '.claude', 'skills') },
@@ -18,7 +18,7 @@ const TARGETS = [
   { id: 'cursor', label: 'Cursor', dir: path.join(HOME, '.cursor', 'skills') },
   { id: 'agents', label: 'Agent Skills standard', dir: path.join(HOME, '.agents', 'skills') },
 ];
-const HOOK_LINE = 'node "$(dirname "$0")/tamirci-hook.js" commit-msg "$1" || exit 1';
+const HOOK_LINE = 'node "$(dirname "$0")/sasake-hook.js" commit-msg "$1" || exit 1';
 
 const argv = process.argv.slice(2);
 const cmd = argv.find((a) => !a.startsWith('-')) || 'help';
@@ -39,20 +39,20 @@ function install() {
     process.exit(1);
   }
   for (const t of list) {
-    const dest = path.join(t.dir, 'tamirci');
+    const dest = path.join(t.dir, 'sasake');
     if (has('--dry-run')) { console.log(`would install  ${t.label.padEnd(22)} ${dest}`); continue; }
     fs.mkdirSync(dest, { recursive: true });
     fs.cpSync(SKILL, dest, { recursive: true });
     console.log(`installed      ${t.label.padEnd(22)} ${dest}`);
   }
   console.log('\nSkill only. Claude Code and Codex get the hooks too with the plugin (see README).');
-  console.log('For the commit gate in any agent, run in a repo:  npx tamirci git-hook');
+  console.log('For the commit gate in any agent, run in a repo:  npx sasake git-hook');
 }
 
 function uninstall() {
   let n = 0;
   for (const t of TARGETS) {
-    const dest = path.join(t.dir, 'tamirci');
+    const dest = path.join(t.dir, 'sasake');
     if (!exists(dest)) continue;
     fs.rmSync(dest, { recursive: true, force: true });
     console.log(`removed        ${t.label.padEnd(22)} ${dest}`);
@@ -63,7 +63,7 @@ function uninstall() {
 
 function where() {
   for (const t of TARGETS) {
-    const state = exists(path.join(t.dir, 'tamirci')) ? 'installed' : exists(path.dirname(t.dir)) ? 'detected' : '-';
+    const state = exists(path.join(t.dir, 'sasake')) ? 'installed' : exists(path.dirname(t.dir)) ? 'detected' : '-';
     console.log(`${state.padEnd(10)} ${t.id.padEnd(12)} ${t.dir}`);
   }
 }
@@ -79,26 +79,26 @@ function gitHook() {
   const custom = (() => { try { return execFileSync('git', ['config', 'core.hooksPath'], { encoding: 'utf8' }).trim(); } catch { return ''; } })();
   if (custom) dir = custom;
   const file = path.join(dir, 'commit-msg');
-  if (exists(file) && !fs.readFileSync(file, 'utf8').includes('tamirci-hook.js')) {
+  if (exists(file) && !fs.readFileSync(file, 'utf8').includes('sasake-hook.js')) {
     console.log(`${file} already exists. Add this line to it, then run this command again to copy the script:`);
     console.log(`  ${HOOK_LINE}`);
-    fs.copyFileSync(path.join(ROOT, 'hooks', 'tamirci.js'), path.join(dir, 'tamirci-hook.js'));
+    fs.copyFileSync(path.join(ROOT, 'hooks', 'sasake.js'), path.join(dir, 'sasake-hook.js'));
     process.exit(1);
   }
   fs.mkdirSync(dir, { recursive: true });
-  fs.copyFileSync(path.join(ROOT, 'hooks', 'tamirci.js'), path.join(dir, 'tamirci-hook.js'));
-  fs.writeFileSync(file, `#!/bin/sh\n# tamirci: hold commits that change user-facing text without a "Word choice" note.\n${HOOK_LINE}\n`, { mode: 0o755 });
+  fs.copyFileSync(path.join(ROOT, 'hooks', 'sasake.js'), path.join(dir, 'sasake-hook.js'));
+  fs.writeFileSync(file, `#!/bin/sh\n# sasake: hold commits that change user-facing text without a "Word choice" note.\n${HOOK_LINE}\n`, { mode: 0o755 });
   console.log(`installed      commit-msg hook  ${file}`);
 }
 
 function help() {
-  console.log(`tamirci: simple words, with evidence, for every text your users read
+  console.log(`sasake: simple words, with evidence, for every text your users read
 
-  npx tamirci install [--only claude,codex,antigravity,gemini,cursor,agents] [--all] [--dry-run]
+  npx sasake install [--only claude,codex,antigravity,gemini,cursor,agents] [--all] [--dry-run]
       copy the skill into each agent found (skill only, no hooks)
-  npx tamirci git-hook     add the commit gate to this repo as a git commit-msg hook (any agent)
-  npx tamirci where        where the skill is installed
-  npx tamirci uninstall    remove the skill everywhere
+  npx sasake git-hook     add the commit gate to this repo as a git commit-msg hook (any agent)
+  npx sasake where        where the skill is installed
+  npx sasake uninstall    remove the skill everywhere
 
 Claude Code and Codex: install the plugin instead, it brings the hooks (see README).`);
 }

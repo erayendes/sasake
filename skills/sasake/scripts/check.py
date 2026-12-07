@@ -17,7 +17,7 @@ Each argument is a set of candidates separated by '|'. For every candidate it pr
 The winner is marked with *. When the zipf gap is under 0.3 the result is a close call (~):
 decide by meaning, then by wiki and sug.
 
-Network answers are cached for 30 days in ~/.cache/tamirci. Any source that fails is
+Network answers are cached for 30 days in ~/.cache/sasake. Any source that fails is
 shown as '-' and the rest still count; --offline uses wordfreq only.
 """
 from __future__ import annotations
@@ -27,9 +27,9 @@ from pathlib import Path
 
 from wordfreq import zipf_frequency
 
-CACHE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "tamirci"
+CACHE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "sasake"
 TTL = 30 * 86400
-UA = "tamirci/0.1 (+https://github.com/erayendes/tamirci)"
+UA = "sasake/0.1 (+https://github.com/erayendes/sasake)"
 NEAR = 0.3
 # App Store storefront ids; pass --storefront for a country that is not listed.
 STOREFRONTS = {

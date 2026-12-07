@@ -1,6 +1,6 @@
 {
-  "name": "tamirci",
-  "version": "0.1.1",
+  "name": "sasake",
+  "version": "0.1.0",
   "description": "Simple words, with evidence, for every text your users read. A skill and hooks for coding agents.",
   "keywords": [
     "claude-code",
@@ -14,7 +14,7 @@
     "changelog"
   ],
   "bin": {
-    "tamirci": "cli/tamirci.js"
+    "sasake": "cli/sasake.js"
   },
   "files": [
     "cli",
@@ -29,9 +29,9 @@
   "engines": {
     "node": ">=18"
   },
-  "repository": "github:erayendes/tamirci",
-  "homepage": "https://github.com/erayendes/tamirci#readme",
-  "bugs": "https://github.com/erayendes/tamirci/issues",
+  "repository": "github:erayendes/sasake",
+  "homepage": "https://github.com/erayendes/sasake#readme",
+  "bugs": "https://github.com/erayendes/sasake/issues",
   "license": "MIT",
   "author": "Eray Endes"
 }
