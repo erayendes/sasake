@@ -1,7 +1,7 @@
 {
   "name": "sasake",
   "description": "Simple words, with evidence, in every language. When an agent writes text that end users read (UI strings, changelogs, What's New, store listings, READMEs, docs), sasake checks each key word against real use (word frequency, search autocomplete, Wikipedia, App Store search hints), picks the form people actually use and search for, and records the evidence in the commit. Hooks remind the agent when such text is requested or edited, and hold a commit that changes user-facing text without a word-choice note.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "author": {
     "name": "Eray Endes",
     "url": "https://github.com/erayendes"
