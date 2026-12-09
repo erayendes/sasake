@@ -5,8 +5,8 @@ description: Simple words, with evidence, for every text end users read, in ever
 
 # sasake: simple words, with evidence
 
-**Problem:** text written by taste picks words users do not know or do not search for ("platform", "utilize", "leverage").
-**Rule:** for each key word, use the form people use most; write short, simple sentences; put the evidence in the commit.
+**Problem:** text written by taste picks words users do not know or do not search for ("platform", "utilize", "leverage"), and sentences that read as machine-written or translated even when every word is common.
+**Rule:** for each key word, use the form people use most; write each sentence again from its meaning instead of swapping words; have a reader who never saw the draft read the result; put the evidence in the commit.
 
 ## Scope
 
@@ -33,9 +33,15 @@ Check **only the languages written or changed in this task.** A Turkish text run
    - A source that fails shows `-`; the others still count. Answers are cached for 30 days.
    - Do not swap a technical or product term ("Face ID", "widget") when the swap changes the meaning.
    - **The site's own search queries outrank every source above.** If the [mowteng](https://mowteng.app) MCP is connected, pull them for each candidate before deciding: `gsc_search_analytics` (Google), `bing_search_stats` (Bing), `yandex_search_queries` (Yandex), filtered to queries that contain the word; more impressions wins. The same goes for App Store Connect search terms or any other real query data the project has.
-4. **Write.** Use the winners. One idea per sentence. Active, direct verbs instead of indirect phrases ("allows you to" → "you can").
-5. **Each language on its own.** Never translate and stop: after translating, run steps 1-4 again in the target language. Follow the project's own style rules (formal/informal address etc.).
-6. **Put the evidence in the commit body:**
+4. **Write.** Use the winners. Write each sentence again from its meaning: first say its point in one plain sentence, as you would say it out loud, then write that. Swapping a word for a synonym keeps the sentence's shape, and readers notice the shape. One idea per sentence. Active, direct verbs instead of indirect phrases ("allows you to" → "you can").
+5. **Check the sentences.** [references/sentences.md](references/sentences.md) lists the shapes that read as machine-written or translated, and how to fix them. Mark them with:
+   ```bash
+   uv run -q <this skill's folder>/scripts/check.py --lang <code> --scan <file>...
+   ```
+   It only warns. Rewrite each marked sentence or keep it if it is right. Before writing, read the matching sections of [references/examples-tr.md](references/examples-tr.md) or [references/examples-en.md](references/examples-en.md): word and sentence examples, machine-like next to natural.
+6. **Cold read.** Give the final text to a reader that never saw the draft, ideally another model family, and apply what it flags. [references/cold-read.md](references/cold-read.md) has who reads, the exact prompt and when to stop. This is the step that catches what no list knows.
+7. **Each language on its own.** Never translate and stop: after translating, run steps 1-6 again in the target language. Follow the project's own style rules (formal/informal address etc.).
+8. **Put the evidence in the commit body:**
    ```
    Word choice (tr):
    - platform → site (zipf 4.34 → 5.19)
@@ -43,16 +49,18 @@ Check **only the languages written or changed in this task.** A Turkish text run
    Word choice (en):
    - utilize → use (3.75 → 5.81)
    - note taking app → notes app (GSC: 1,240 → 3,910 impressions)
+   Cold read (tr): codex, 2 rounds, 4 of 31 lines rewritten
+   Cold read (en): fresh subagent, 1 round, OK
    ```
    When nothing is committed (text written straight to App Store Connect or a CMS), give the same block to the user.
 
 ## When to skip the evidence
 
-A typo fix, a link, a version number or any edit with no word choice needs no check; the commit says `Word choice: none (typo fix)`.
+A typo fix, a link, a version number or any edit with no word choice needs no check; the commit says `Word choice: none (typo fix)` and `Cold read: none (typo fix)`.
 
 ## Hooks
 
 The plugin's hooks keep this from being forgotten:
 - **Prompt:** a request that mentions a changelog, What's New, README, store text or UI copy brings this skill into context.
 - **Edit:** writing a user-facing file (or a store/metadata MCP tool) brings a short reminder.
-- **Commit:** `git commit` that changes user-facing files without a `Word choice` (or `Kelime seçimi`) block is held, with the reason; add the block, or `Word choice: none (<why>)`, and commit again.
+- **Commit:** `git commit` that changes user-facing files without a `Word choice` (or `Kelime seçimi`) block and a `Cold read` (or `Soğuk okuma`) line is held, with the reason; add them, or `Word choice: none (<why>)` and `Cold read: none (<why>)`, and commit again.

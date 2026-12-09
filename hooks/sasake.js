@@ -8,7 +8,7 @@ const path = require('node:path');
 
 const ROOT = process.env.CLAUDE_PLUGIN_ROOT || path.resolve(__dirname, '..');
 const CHECK = path.join(ROOT, 'skills', 'sasake', 'scripts', 'check.py');
-const HOW = `Use the sasake skill: check the key words in that language with \`uv run -q "${CHECK}" --lang <code> "a|b"\` (add --store <country> for App Store text), use the most common form, write short, simple sentences, and put a "Word choice (<lang>):" block in the commit body.`;
+const HOW = `Use the sasake skill: check the key words in that language with \`uv run -q "${CHECK}" --lang <code> "a|b"\` (add --store <country> for App Store text), use the most common form, write each sentence again from its meaning instead of swapping words, mark machine-like patterns with \`--scan <file>\`, have a fresh reader that never saw the draft read the final text (cold read), and put a "Word choice (<lang>):" block and a "Cold read (<lang>):" line in the commit body.`;
 
 // Paths end users read. Matched against a lower-cased, forward-slash path.
 const USER_FACING = [
@@ -44,7 +44,10 @@ const PROMPT = new RegExp(`(^|[^\\p{L}])(${TRIGGERS.map(escape).join('|')})`, 'i
 const MCP_WRITE = /^mcp__.*(metadata|locali[sz]ation|whats_?new|release_?notes?|description|listing|changelog|promotional|subtitle|keywords?)/i;
 const MCP_VERB = /(create|update|set|put|patch|edit|write|upload|submit)/i;
 
-const MARKER = /^\s*(word choice|kelime seçimi)\b/im;
+const WORD = /^\s*(word choice|kelime seçimi)\b/im;
+const READ = /^\s*(cold read|soğuk okuma)\b/im;
+// The notes a commit that changes user-facing text still lacks.
+const missing = (msg) => [!WORD.test(msg) && '"Word choice (<lang>):" block', !READ.test(msg) && '"Cold read (<lang>):" line'].filter(Boolean);
 
 function context(event, text) {
   return { hookSpecificOutput: { hookEventName: event, additionalContext: `sasake: ${text}` } };
@@ -103,8 +106,8 @@ function commitMessage(cmd, cwd) {
   return /\s(-m|--message)[\s=]|\s-[a-z]*m\b/.test(cmd) ? cmd : null; // the message is inside the command
 }
 
-function missingNote(hits) {
-  return `sasake: this commit changes text end users read (${hits.slice(0, 5).join(', ')}${hits.length > 5 ? ', ...' : ''}) but its message has no "Word choice (<lang>):" block. ${HOW} For an edit with no word choice (typo, link, version), add "Word choice: none (<why>)". Then commit again.`;
+function missingNote(hits, lacks) {
+  return `sasake: this commit changes text end users read (${hits.slice(0, 5).join(', ')}${hits.length > 5 ? ', ...' : ''}) but its message has no ${lacks.join(' and no ')}. ${HOW} For an edit with no word choice (typo, link, version), add "Word choice: none (<why>)" and "Cold read: none (<why>)". Then commit again.`;
 }
 
 function onCommit(input) {
@@ -113,22 +116,23 @@ function onCommit(input) {
   if (!/\bgit\b[^\n|;&]*\bcommit\b/.test(cmd)) return null;
   const cwd = (input.tool_input || {}).workdir || input.cwd || process.cwd();
   const msg = commitMessage(cmd, cwd);
-  if (msg === null || MARKER.test(msg)) return null; // editor commit or already noted
+  if (msg === null || !missing(msg).length) return null; // editor commit or already noted
   // Staged files, plus tracked changes when the same command stages them (-a or git add).
   let files = git(cwd, ['diff', '--cached', '--name-only']);
   // Also files this same command writes before it stages them: they are not changed yet when the gate runs.
   if (/\bgit\b[^\n|;&]*\badd\b|\bcommit\b[^\n|;&]*\s-[a-z]*a/.test(cmd)) files += `${git(cwd, ['diff', '--name-only'])}\n${shellWrites(cmd).join('\n')}`;
   const hits = [...new Set(files.split('\n').filter(isUserFacing))];
   if (!hits.length) return null;
-  return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: missingNote(hits) } };
+  return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: missingNote(hits, missing(msg)) } };
 }
 
 // git commit-msg hook: the same gate for any agent or person. Returns the refusal text, or null.
 function commitMsg(msgFile, cwd = process.cwd()) {
   const msg = fs.readFileSync(msgFile, 'utf8').replace(/^#.*$/gm, '');
-  if (MARKER.test(msg)) return null;
+  const lacks = missing(msg);
+  if (!lacks.length) return null;
   const hits = git(cwd, ['diff', '--cached', '--name-only']).split('\n').filter(isUserFacing);
-  return hits.length ? missingNote(hits) : null;
+  return hits.length ? missingNote(hits, lacks) : null;
 }
 
 const HANDLERS = { prompt: onPrompt, edit: onEdit, commit: onCommit };
