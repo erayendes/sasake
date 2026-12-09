@@ -29,7 +29,10 @@
   "engines": {
     "node": ">=18"
   },
-  "repository": "github:erayendes/sasake",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/erayendes/sasake.git"
+  },
   "homepage": "https://github.com/erayendes/sasake#readme",
   "bugs": "https://github.com/erayendes/sasake/issues",
   "license": "MIT",
