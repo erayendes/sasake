@@ -28,7 +28,7 @@ answered in the same text, a sentence over 20 words with more than two commas. I
 """
 from __future__ import annotations
 
-import argparse, hashlib, json, os, re, time, urllib.parse, urllib.request
+import argparse, hashlib, json, os, re, sys, time, urllib.parse, urllib.request
 from pathlib import Path
 
 from wordfreq import zipf_frequency
@@ -218,6 +218,7 @@ def scan(paths: list[str], lang: str) -> None:
 
 
 def main() -> None:
+    sys.stdout.reconfigure(encoding="utf-8")  # Windows consoles default to cp1252 and fail on ğ, ş, ı
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--lang", required=True, help="ISO 639-1 language code: tr, en, de, ...")
     p.add_argument("--store", metavar="COUNTRY", help="also check App Store search hints, e.g. us, tr, de")
