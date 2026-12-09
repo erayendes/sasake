@@ -47,8 +47,11 @@ test('commit gate', () => {
   const held = commit('git commit -m "Update readme"');
   assert.strictEqual(held.hookSpecificOutput.permissionDecision, 'deny');
   assert.match(held.hookSpecificOutput.permissionDecisionReason, /README\.md/);
-  assert.strictEqual(commit('git commit -m "Update readme\n\nWord choice (en):\n- utilize → use"'), null);
-  assert.strictEqual(commit('git commit -m "Fix typo\n\nKelime seçimi: yok (yazım düzeltmesi)"'), null);
+  const noRead = commit('git commit -m "Update readme\n\nWord choice (en):\n- utilize → use"');
+  assert.match(noRead.hookSpecificOutput.permissionDecisionReason, /no "Cold read/, 'word choice alone is not enough');
+  assert.doesNotMatch(noRead.hookSpecificOutput.permissionDecisionReason, /no "Word choice/);
+  assert.strictEqual(commit('git commit -m "Update readme\n\nWord choice (en):\n- utilize → use\nCold read (en): 1 round, 2 sentences rewritten"'), null);
+  assert.strictEqual(commit('git commit -m "Fix typo\n\nKelime seçimi: yok (yazım düzeltmesi)\nSoğuk okuma: yok (yazım düzeltmesi)"'), null);
   assert.strictEqual(commit('git commit'), null, 'editor commit is not inspected');
   assert.strictEqual(commit('git status'), null);
 
@@ -73,7 +76,8 @@ test('git commit-msg hook holds the commit in any agent', () => {
   fs.writeFileSync(path.join(dir, 'README.md'), 'Hi\n');
   g('add', 'README.md');
   assert.throws(() => g('commit', '-q', '-m', 'docs'), /Word choice/);
-  g('commit', '-q', '-m', 'docs\n\nWord choice: none (first draft)');
+  assert.throws(() => g('commit', '-q', '-m', 'docs\n\nWord choice: none (first draft)'), /Cold read/);
+  g('commit', '-q', '-m', 'docs\n\nWord choice: none (first draft)\nCold read: none (first draft)');
   fs.writeFileSync(path.join(dir, 'a.js'), '1\n');
   g('add', 'a.js');
   g('commit', '-q', '-m', 'code');

@@ -19,10 +19,16 @@ decide by meaning, then by wiki and sug.
 
 Network answers are cached for 30 days in ~/.cache/sasake. Any source that fails is
 shown as '-' and the rest still count; --offline uses wordfreq only.
+
+    uv run check.py --lang tr --scan Localizable.xcstrings CHANGELOG.md
+
+--scan marks sentence shapes that read as machine-written or translated (see
+references/sentences.md): dashes, contrast and negation shapes (en, tr), a short question
+answered in the same text, a sentence over 20 words with more than two commas. It only warns.
 """
 from __future__ import annotations
 
-import argparse, hashlib, json, os, time, urllib.parse, urllib.request
+import argparse, hashlib, json, os, re, sys, time, urllib.parse, urllib.request
 from pathlib import Path
 
 from wordfreq import zipf_frequency
@@ -158,7 +164,61 @@ def pick(rows: list[dict]) -> tuple[str, bool]:
     return best["term"], True
 
 
+# Sentence shapes a script can see (references/sentences.md). Each match is a warning, not a verdict.
+SHAPES = {
+    "any": [(r"\s[—–]\s|—", "dash"),
+            (r"(^|[.!?]\s+)\S+(\s\S+){0,2}\?\s+\w", "question, then answer")],
+    "en": [(r"\bnot (just|only|merely)\b|\b(isn't|is not|not)\b[^.?!,]{0,60},\s*(but|it's|it is)\b", "contrast"),
+           (r"(\b(no|without|zero)\b[^.?!]*){2}", "negation list")],
+    "tr": [(r"\bdeğil(dir)?,\s*\w|\b(sadece|yalnızca)\b[^.?!]*\bdeğil\b", "contrast"),
+           (r"(\b(yok|olmadan)\b[^.?!]*){2}|(\w+s[ıiuü]z\b[^.?!]*){2}", "negation list")],
+}
+
+
+def texts(path: str) -> list[str]:
+    """Every string of a JSON file (.xcstrings, .arb, locales), otherwise every line outside code and tables."""
+    raw = Path(path).read_text(encoding="utf-8")
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        out, code = [], False
+        for line in raw.splitlines():
+            if line.lstrip().startswith("```"):
+                code = not code
+            elif line.strip() and not code and not line.lstrip().startswith("|"):
+                out.append(line.strip())
+        return out
+    out, stack = [], [data]
+    while stack:
+        v = stack.pop()
+        if isinstance(v, str):
+            out.append(v)
+        elif isinstance(v, (dict, list)):
+            stack.extend(v.values() if isinstance(v, dict) else v)
+    return out
+
+
+def marks(text: str, lang: str) -> list[str]:
+    text = re.sub(r"`[^`]*`", "code", text)
+    text = re.sub(r'"[^"]*"|“[^”]*”|«[^»]*»|„[^“”]*[“”]', '"".', text)  # a quotation is not ours to rewrite; it also ends the sentence
+    found = [label for rx, label in SHAPES["any"] + SHAPES.get(lang, []) if re.search(rx, text, re.I)]
+    if any(len(s.split()) > 20 and s.count(",") > 2 for s in re.split(r"(?<=[.!?])\s+", text)):
+        found.append("long sentence, many commas")
+    return found
+
+
+def scan(paths: list[str], lang: str) -> None:
+    n = 0
+    for path in paths:
+        for t in texts(path):
+            if found := marks(t, lang):
+                n += 1
+                print(f"{path}: {', '.join(found)}: {t[:120]}")
+    print(f"{n} marked. Rewrite each from its meaning, or keep it if it is right (references/sentences.md)." if n else "No marks. Still read the text out loud.")
+
+
 def main() -> None:
+    sys.stdout.reconfigure(encoding="utf-8")  # Windows consoles default to cp1252 and fail on ğ, ş, ı
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--lang", required=True, help="ISO 639-1 language code: tr, en, de, ...")
     p.add_argument("--store", metavar="COUNTRY", help="also check App Store search hints, e.g. us, tr, de")
@@ -166,8 +226,13 @@ def main() -> None:
     p.add_argument("--region", help="search region for autocomplete (default: the language's main country)")
     p.add_argument("--engines", help="comma list overriding the language's engines: google,bing,yandex,baidu,naver,duckduckgo")
     p.add_argument("--offline", action="store_true", help="wordfreq only, no network")
-    p.add_argument("sets", nargs="+", help='candidate sets: "word a|word b"')
+    p.add_argument("--scan", nargs="+", metavar="FILE", help="mark sentence shapes in these files instead")
+    p.add_argument("sets", nargs="*", help='candidate sets: "word a|word b"')
     a = p.parse_args()
+    if a.scan:
+        return scan(a.scan, a.lang)
+    if not a.sets:
+        p.error("give candidate sets or --scan FILE")
     sf = a.storefront or (STOREFRONTS.get(a.store.lower()) if a.store else None)
     if a.store and not sf:
         p.error(f"unknown store country {a.store!r}; pass --storefront <id>")

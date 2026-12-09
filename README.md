@@ -42,6 +42,21 @@ Word choice (en):
 - utilize → use (3.75 → 5.81)
 ```
 
+## Sentences
+
+A sentence can use common words and still sound machine-written or translated. So the agent starts with what each sentence means and rewrites it instead of just swapping out a word. [references/sentences.md](skills/sasake/references/sentences.md) lists the patterns to look for, and `--scan` flags the ones the script can detect:
+
+```text
+$ uv run check.py --lang en --scan README.md
+README.md: contrast: It is not a tool, but a teammate.
+README.md: negation list: No setup, no waiting.
+2 marked. Rewrite each from its meaning, or keep it if it is right (references/sentences.md).
+```
+
+It only warns, and it skips quotations. Before writing, the agent also reviews examples of words and sentences in [Turkish](skills/sasake/references/examples-tr.md) and [English](skills/sasake/references/examples-en.md), with machine-like wording shown alongside natural alternatives.
+
+Lists only catch what someone has seen before. So the last step is a **cold read**. A second agent that hasn't seen the draft, ideally from a different model family, reads only the final text as a user would. It flags every line a native speaker wouldn't write that way and suggests a natural rewrite for each. The writer makes those edits, and a new reader checks the text again. The prompt and the rules are in [references/cold-read.md](skills/sasake/references/cold-read.md).
+
 ## Your own search data: mowteng
 
 The best evidence is what people type to find *your* site. With the [mowteng](https://mowteng.app) MCP connected, the skill pulls the real queries from Google Search Console, Bing Webmaster Tools and Yandex Webmaster for each word, and they beat every public source. mowteng in turn points the agent to sasake when it writes a page's new title and description.
@@ -58,9 +73,9 @@ Rules in a prompt get lost in long sessions. The hooks keep them in place:
 |---|---|---|
 | Prompt | You ask for a changelog, What's New, README, store text, UI copy, a translation | Brings the skill into context |
 | Edit | The agent writes a user-facing file, or a store/listing MCP tool | Short reminder with the exact command |
-| Commit | `git commit` changes user-facing files and the message has no `Word choice` block | Holds the commit and says why |
+| Commit | `git commit` changes user-facing files and the message has no `Word choice` block or no `Cold read` line | Holds the commit and says why |
 
-A commit with no word choice in it (a typo, a link, a version number) passes with `Word choice: none (typo fix)`.
+A commit with no word choice in it (a typo, a link, a version number) passes with `Word choice: none (typo fix)` and `Cold read: none (typo fix)`.
 
 User-facing files: `README*`, `CHANGELOG*`, release notes, What's New, `fastlane/metadata/`, `.xcstrings`, `.strings`, `strings.xml`, `.arb`, `.po`, `.xliff`, `locales/`, `i18n/`, `l10n/`, `docs/**/*.md`.
 
@@ -82,11 +97,12 @@ The word check needs [uv](https://docs.astral.sh/uv/). The hooks need Node.js.
 - wordfreq stopped updating in 2024 and its data ends in 2021. `wiki` and `sug` cover what is new.
 - The Google and DuckDuckGo autocomplete endpoints and the App Store search hints are public but not official APIs. They can change or rate-limit; sasake waits between calls, retries once, caches, and goes on without a source that fails.
 - Your own search data beats every source here; the skill tells the agent to use it first (see mowteng above).
+- `--scan` knows the contrast and negation patterns in English and Turkish only. Other languages get the dash, question and long-sentence checks.
 - Chinese, Japanese and Korean `zipf` needs extra tokenizers: `uv run --with "wordfreq[cjk]" check.py ...`. Without them `wiki` and `sug` decide.
 
 ## Türkçe
 
-Son kullanıcının okuduğu her metinde, her dilde, ajan insanların gerçekten kullandığı ve aradığı kelimeyi seçer ve kanıtını commit'e yazar. Sürüm notları, What's New, mağaza açıklaması, README ve uygulama metinlerinde ajan önce her önemli kelimeyi o dilde kontrol eder: kelime sıklığı, güncel Wikipedia, arama önerileri, App Store önerileri. Sonra en yaygın biçimi kullanır. Hook'lar ajanı uyarır. Kullanıcıya dönük bir dosyayı değiştiren commit'te `Kelime seçimi` bloğu yoksa commit durdurulur.
+Ajan, son kullanıcının okuduğu her metinde, dil ne olursa olsun, insanların gerçekten kullandığı ve aradığı kelimeyi seçer. Bu seçimi neye dayandırdığını commit'e yazar. Ajan, sürüm notlarında, What's New bölümünde, mağaza açıklamasında, README'de ve uygulama metinlerinde geçen her önemli kelimeyi önce o dilde inceler. Kelimenin ne kadar sık kullanıldığına, Wikipedia'daki güncel kullanımına, arama önerilerine ve App Store önerilerine bakar. Sonra en yaygın biçimi kullanır. Kelimeler yaygın olsa bile cümle kulağa çeviri gibi gelebilir. Bu yüzden ajan kelimeyi eş anlamlısıyla değiştirmek yerine cümleyi aynı anlamı koruyarak baştan yazar. `--scan` kulağa yapay gelen cümle yapılarını gösterir ve yalnızca uyarır. Son adımda taslağı hiç görmemiş ikinci bir ajan metni bir kullanıcı gibi okur. Türkçede kulağa yapay gelen her satırı, doğal bir karşılığıyla birlikte gösterir. Hook'lar ajanı uyarır. Kullanıcıya yönelik bir dosyayı değiştiren commit'te `Kelime seçimi` bloğu ya da `Soğuk okuma` satırı yoksa commit durdurulur.
 
 Ad, Belter dilindeki "Sasa ke?" ("Anladınız mı?") sorusundan gelir.
 

@@ -38,3 +38,9 @@ jobs:
         run: |
           python -m pip install --quiet uv
           uv run -q skills/sasake/scripts/check.py --lang en --offline "utilize|use" | grep -q '^\* use'
+      - name: Sentence scan marks a machine-like shape and leaves a plain one
+        shell: bash
+        run: |
+          printf 'Sadece bir uygulama değil, aynı zamanda bir rehber.\n\nAyarlardan bildirimleri açabilirsiniz.\n' > scan.md
+          out=$(uv run -q skills/sasake/scripts/check.py --lang tr --scan scan.md)
+          echo "$out" | grep -q 'contrast' && ! echo "$out" | grep -q 'açabilirsiniz'
