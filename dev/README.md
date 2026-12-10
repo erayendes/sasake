@@ -4,6 +4,7 @@
 |---|---|
 | [README](../README.md) | You want to install it, or see how the hooks work |
 | [CONTRIBUTING](../.github/CONTRIBUTING.md) | You want to open an issue or a PR |
+| [ANALYTICS](ANALYTICS.md) | You change telemetry events, parameters, or off rules |
 | [test/](../test/) | You change a hook: `node --test` |
 
 Open work lives in GitHub Issues, not in a TODO file.

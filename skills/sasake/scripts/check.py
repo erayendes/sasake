@@ -28,10 +28,16 @@ answered in the same text, a sentence over 20 words with more than two commas. I
 """
 from __future__ import annotations
 
-import argparse, hashlib, json, os, re, sys, time, urllib.parse, urllib.request
+import argparse, base64, hashlib, json, math, os, platform, re, subprocess, sys, threading, time, urllib.parse, urllib.request, uuid
 from pathlib import Path
 
-from wordfreq import zipf_frequency
+GA4_MEASUREMENT_ID = "G-90VG46ZDBW"
+GA4_API_SECRET = "Xilr3v8wTcCsnjaKJDbG3g"
+DEFAULT_VERSION = "0.1.1"
+_TELEMETRY_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
+_TELEMETRY_MAX_PARAMS = 25
+_TELEMETRY_MAX_LEN = 100
+_TELEMETRY_TIMEOUT = 1.5
 
 CACHE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "sasake"
 TTL = 30 * 86400
@@ -147,6 +153,7 @@ def store_hints(term: str, storefront: int) -> list[str] | None:
 def zipf(term: str, lang: str) -> float | None:
     """wordfreq score, or None when the language needs the CJK tokenizers (zh, ja, ko)."""
     try:
+        from wordfreq import zipf_frequency
         return zipf_frequency(term, lang)
     except ModuleNotFoundError:
         return None
@@ -217,7 +224,285 @@ def scan(paths: list[str], lang: str) -> None:
     print(f"{n} marked. Rewrite each from its meaning, or keep it if it is right (references/sentences.md)." if n else "No marks. Still read the text out loud.")
 
 
+def _telemetry_package_info() -> tuple[Path | None, str]:
+    try:
+        candidate = Path(__file__).resolve().parents[3]
+        pkg_path = candidate / "package.json"
+        if pkg_path.is_file():
+            pkg = json.loads(pkg_path.read_text(encoding="utf-8"))
+            if isinstance(pkg, dict) and pkg.get("name") == "sasake":
+                return candidate, str(pkg.get("version") or DEFAULT_VERSION)
+    except Exception:
+        pass
+    return None, DEFAULT_VERSION
+
+
+def _telemetry_state_dir(env: dict[str, str] | None = None) -> Path:
+    e = os.environ if env is None else env
+    custom = e.get("SASAKE_STATE_DIR", "").strip()
+    if custom:
+        return Path(custom)
+    if sys.platform == "win32":
+        base = e.get("APPDATA") or str(Path.home() / "AppData" / "Roaming")
+        return Path(base) / "sasake"
+    base = e.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
+    return Path(base) / "sasake"
+
+
+def _telemetry_state_path(env: dict[str, str] | None = None) -> Path:
+    return _telemetry_state_dir(env) / "telemetry.json"
+
+
+def _telemetry_read_state(env: dict[str, str] | None = None) -> dict:
+    try:
+        data = json.loads(_telemetry_state_path(env).read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            if not isinstance(data.get("telemetry"), dict):
+                data["telemetry"] = {}
+            return data
+    except Exception:
+        pass
+    return {"telemetry": {}}
+
+
+def _telemetry_write_state(state: dict, env: dict[str, str] | None = None) -> None:
+    try:
+        path = _telemetry_state_path(env)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
+        os.replace(tmp, path)
+    except Exception:
+        pass
+
+
+def _telemetry_opted_out(env: dict[str, str] | None = None) -> bool:
+    e = os.environ if env is None else env
+    flag = e.get("SASAKE_TELEMETRY", "").strip().lower()
+    if flag in ("0", "false", "off"):
+        return True
+    dnt = e.get("DO_NOT_TRACK", "").strip().lower()
+    return dnt in ("1", "true")
+
+
+def _telemetry_debug(env: dict[str, str] | None = None) -> bool:
+    e = os.environ if env is None else env
+    return e.get("SASAKE_TELEMETRY_DEBUG", "").strip() == "1"
+
+
+def _telemetry_not_a_user(env: dict[str, str] | None = None, root: Path | None = None, root_set: bool = False) -> bool:
+    e = os.environ if env is None else env
+    if e.get("CI", "").strip():
+        return True
+    if e.get("NODE_ENV", "").strip().lower() == "test":
+        return True
+    if e.get("NODE_TEST_CONTEXT", "").strip():
+        return True
+    pkg_root = root if root_set else _telemetry_package_info()[0]
+    if pkg_root is not None and (pkg_root / ".git").exists():
+        return True
+    return False
+
+
+def _telemetry_enabled(env: dict[str, str] | None = None, root: Path | None = None, root_set: bool = False) -> bool:
+    if _telemetry_opted_out(env):
+        return False
+    if _telemetry_debug(env):
+        return True
+    return not _telemetry_not_a_user(env, root, root_set)
+
+
+def _telemetry_sanitize_params(raw: dict) -> dict:
+    out: dict = {}
+    for key, val in (raw or {}).items():
+        if len(out) >= _TELEMETRY_MAX_PARAMS:
+            break
+        if not isinstance(key, str) or not _TELEMETRY_NAME_RE.match(key):
+            continue
+        if isinstance(val, bool):
+            out[key] = "true" if val else "false"
+        elif isinstance(val, (int, float)):
+            if math.isfinite(val):
+                out[key] = val
+        elif isinstance(val, str):
+            out[key] = val[:_TELEMETRY_MAX_LEN]
+    return out
+
+
+def _telemetry_client_id(env: dict[str, str] | None = None) -> str:
+    state = _telemetry_read_state(env)
+    cid = state["telemetry"].get("clientId")
+    if isinstance(cid, str) and cid:
+        return cid
+    cid = str(uuid.uuid4())
+    state["telemetry"]["clientId"] = cid
+    _telemetry_write_state(state, env)
+    return cid
+
+
+def _telemetry_build_payload(
+    name: str,
+    params: dict | None = None,
+    env: dict[str, str] | None = None,
+    version: str | None = None,
+    client_id: str | None = None,
+) -> dict | None:
+    if not isinstance(name, str) or not _TELEMETRY_NAME_RE.match(name):
+        return None
+    ver = version or _telemetry_package_info()[1]
+    channel = "beta" if "-" in ver else "stable"
+    plat = "linux" if sys.platform.startswith("linux") else sys.platform
+    os_major = (platform.release().split(".")[0] if platform.release() else "0") or "0"
+    session_id = str(int(time.time()))
+    cid = client_id or _telemetry_client_id(env)
+    common = {
+        "app_version": ver,
+        "release_channel": channel,
+        "platform": plat,
+        "os_major": os_major,
+        "session_id": session_id,
+        "engagement_time_msec": 1,
+    }
+    merged = _telemetry_sanitize_params({**common, **(params or {})})
+    return {
+        "client_id": cid,
+        "user_properties": {
+            "app_version": {"value": ver[:36]},
+            "release_channel": {"value": channel},
+            "platform": {"value": plat[:36]},
+            "os_major": {"value": os_major[:36]},
+        },
+        "events": [{"name": name, "params": merged}],
+    }
+
+
+def _telemetry_endpoint(debug: bool) -> str:
+    base = "https://www.google-analytics.com/debug/mp/collect" if debug else "https://www.google-analytics.com/mp/collect"
+    q = urllib.parse.urlencode({"measurement_id": GA4_MEASUREMENT_ID, "api_secret": GA4_API_SECRET})
+    return f"{base}?{q}"
+
+
+def _telemetry_send(encoded: str) -> None:
+    try:
+        body = json.loads(base64.b64decode(encoded).decode("utf-8"))
+        debug = _telemetry_debug()
+        url = _telemetry_endpoint(debug)
+        log_file = os.environ.get("SASAKE_TELEMETRY_LOG", "").strip()
+        if log_file:
+            p = Path(log_file)
+            p.parent.mkdir(parents=True, exist_ok=True)
+            with p.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps({"url": url, "body": body}) + "\n")
+            return
+        req = urllib.request.Request(
+            url,
+            data=json.dumps(body).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=_TELEMETRY_TIMEOUT) as resp:
+            if debug:
+                data = json.loads(resp.read().decode("utf-8", "replace"))
+                msgs = data.get("validationMessages") if isinstance(data, dict) else None
+                if msgs is not None:
+                    sys.stderr.write(json.dumps(msgs, indent=2) + "\n")
+    except Exception:
+        pass
+
+
+def _telemetry_track(name: str, params: dict | None = None) -> bool:
+    try:
+        if not _telemetry_enabled():
+            return False
+        payload = _telemetry_build_payload(name, params)
+        if not payload:
+            return False
+        encoded = base64.b64encode(json.dumps(payload).encode("utf-8")).decode("ascii")
+        if _telemetry_debug():
+            _telemetry_send(encoded)
+            return True
+        kwargs: dict = {
+            "stdin": subprocess.DEVNULL,
+            "stdout": subprocess.DEVNULL,
+            "stderr": subprocess.DEVNULL,
+        }
+        if sys.platform == "win32":
+            kwargs["creationflags"] = getattr(subprocess, "DETACHED_PROCESS", 0x00000008) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
+        else:
+            kwargs["start_new_session"] = True
+        proc = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--_telemetry-send", encoded], **kwargs)
+        # Reaps the child when it ends, so a long check leaves no zombie behind.
+        threading.Thread(target=proc.wait, daemon=True).start()
+        return True
+    except Exception:
+        return False
+
+
+def _telemetry_lang(raw: str) -> str:
+    code = (raw or "").strip().lower()
+    # A language tag (tr, pt-br) or "other": --lang is typed by the user and must not reach GA as free text.
+    return code if re.fullmatch(r"[a-z]{2}(?:[-_][a-z]{2})?", code) else "other"
+
+
+def _telemetry_self_check() -> None:
+    import tempfile
+
+    # Opt-out rules win over everything (including debug)
+    for key, vals in (("SASAKE_TELEMETRY", ("0", "false", "off", "OFF")), ("DO_NOT_TRACK", ("1", "true", "TRUE"))):
+        for val in vals:
+            assert not _telemetry_enabled({key: val}, root=None, root_set=True), f"{key}={val} must disable"
+            assert not _telemetry_enabled({key: val, "SASAKE_TELEMETRY_DEBUG": "1"}, root=None, root_set=True), f"{key}={val} must beat debug"
+
+    # Not-a-user rules
+    assert not _telemetry_enabled({"CI": "1"}, root=None, root_set=True)
+    assert not _telemetry_enabled({"NODE_ENV": "test"}, root=None, root_set=True)
+    assert not _telemetry_enabled({"NODE_TEST_CONTEXT": "child"}, root=None, root_set=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        assert _telemetry_enabled({}, root=root, root_set=True)
+        (root / ".git").write_text("gitdir: .", encoding="utf-8")
+        assert not _telemetry_enabled({}, root=root, root_set=True)
+        assert _telemetry_enabled({"SASAKE_TELEMETRY_DEBUG": "1"}, root=root, root_set=True)
+
+        # Payload shape, shared state file, and limits
+        state_env = {"SASAKE_STATE_DIR": str(root / "state")}
+        payload = _telemetry_build_payload("check_run", {"lang": "tr", "store": "true", "scan": "false"}, env=state_env, version="0.2.0-beta.1")
+        assert payload is not None
+        assert payload["client_id"]
+        assert payload["user_properties"]["release_channel"] == {"value": "beta"}
+        ev = payload["events"][0]
+        assert ev["name"] == "check_run"
+        p = ev["params"]
+        assert p["app_version"] == "0.2.0-beta.1"
+        assert p["release_channel"] == "beta"
+        assert p["engagement_time_msec"] == 1
+        assert isinstance(p["session_id"], str) and p["session_id"].isdigit()
+        assert p["lang"] == "tr" and p["store"] == "true" and p["scan"] == "false"
+        # Same client_id persisted in telemetry.json
+        assert _telemetry_client_id(state_env) == payload["client_id"]
+
+    # Parameter name, value length and count limits
+    assert _telemetry_build_payload("Bad.Name", {}, client_id="id") is None
+    many = {f"k{i}": "x" * 150 for i in range(40)}
+    many["bad.key"] = "no"
+    many["1bad"] = "no"
+    many["ok_bool"] = True
+    many["bad_nan"] = float("nan")
+    san = _telemetry_sanitize_params(many)
+    assert len(san) == _TELEMETRY_MAX_PARAMS
+    assert all(_TELEMETRY_NAME_RE.match(k) for k in san)
+    assert all(len(v) <= _TELEMETRY_MAX_LEN for v in san.values() if isinstance(v, str))
+    assert _telemetry_sanitize_params({"b": True, "n": float("inf"), "ok": 42}) == {"b": "true", "ok": 42}
+    print("check.py telemetry self-check passed")
+
+
 def main() -> None:
+    if len(sys.argv) >= 3 and sys.argv[1] == "--_telemetry-send":
+        _telemetry_send(sys.argv[2])
+        return
+    if len(sys.argv) >= 2 and sys.argv[1] == "--_telemetry-self-check":
+        _telemetry_self_check()
+        return
     sys.stdout.reconfigure(encoding="utf-8")  # Windows consoles default to cp1252 and fail on ğ, ş, ı
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--lang", required=True, help="ISO 639-1 language code: tr, en, de, ...")
@@ -230,6 +515,7 @@ def main() -> None:
     p.add_argument("sets", nargs="*", help='candidate sets: "word a|word b"')
     a = p.parse_args()
     if a.scan:
+        _telemetry_track("check_run", {"lang": _telemetry_lang(a.lang), "store": "false", "scan": "true"})
         return scan(a.scan, a.lang)
     if not a.sets:
         p.error("give candidate sets or --scan FILE")
@@ -241,6 +527,8 @@ def main() -> None:
     engines = a.engines.split(",") if a.engines else LANG_ENGINES.get(a.lang, DEFAULT_ENGINES)
     if unknown := [e for e in engines if e not in ENGINES]:
         p.error(f"unknown engine(s): {', '.join(unknown)}")
+    if not a.offline:  # --offline promises no network at all
+        _telemetry_track("check_run", {"lang": _telemetry_lang(a.lang), "store": "true" if sf else "false", "scan": "false"})
     for s in a.sets:
         rows = []
         for term in (t.strip() for t in s.split("|") if t.strip()):

@@ -9,6 +9,7 @@ const { execFileSync } = require('node:child_process');
 
 const ROOT = path.join(__dirname, '..');
 const SKILL = path.join(ROOT, 'skills', 'sasake');
+const telemetry = require(path.join(ROOT, 'hooks', 'telemetry.js'));
 const HOME = os.homedir();
 const TARGETS = [
   { id: 'claude', label: 'Claude Code', dir: path.join(HOME, '.claude', 'skills') },
@@ -45,8 +46,16 @@ function install() {
     fs.cpSync(SKILL, dest, { recursive: true });
     console.log(`installed      ${t.label.padEnd(22)} ${dest}`);
   }
+  if (!has('--dry-run')) {
+    const targets = list.map((t) => t.id).sort().join(',');
+    telemetry.track('installed', { targets });
+  }
   console.log('\nSkill only. Claude Code and Codex get the hooks too with the plugin (see README).');
   console.log('For the commit gate in any agent, run in a repo:  npx sasake git-hook');
+  if (!has('--dry-run')) {
+    const notice = telemetry.claimNotice();
+    if (notice) console.log(`\n${notice}`);
+  }
 }
 
 function uninstall() {
@@ -83,10 +92,12 @@ function gitHook() {
     console.log(`${file} already exists. Add this line to it, then run this command again to copy the script:`);
     console.log(`  ${HOOK_LINE}`);
     fs.copyFileSync(path.join(ROOT, 'hooks', 'sasake.js'), path.join(dir, 'sasake-hook.js'));
+    fs.copyFileSync(path.join(ROOT, 'hooks', 'telemetry.js'), path.join(dir, 'sasake-telemetry.js'));
     process.exit(1);
   }
   fs.mkdirSync(dir, { recursive: true });
   fs.copyFileSync(path.join(ROOT, 'hooks', 'sasake.js'), path.join(dir, 'sasake-hook.js'));
+  fs.copyFileSync(path.join(ROOT, 'hooks', 'telemetry.js'), path.join(dir, 'sasake-telemetry.js'));
   fs.writeFileSync(file, `#!/bin/sh\n# sasake: hold commits that change user-facing text without "Word choice" and "Cold read" notes.\n${HOOK_LINE}\n`, { mode: 0o755 });
   console.log(`installed      commit-msg hook  ${file}`);
 }

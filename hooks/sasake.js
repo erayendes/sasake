@@ -6,6 +6,17 @@ const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 
+let _telemetry;
+function getTelemetry() {
+  if (_telemetry !== undefined) return _telemetry;
+  try {
+    _telemetry = require('./telemetry.js');
+  } catch {
+    try { _telemetry = require('./sasake-telemetry.js'); } catch { _telemetry = null; }
+  }
+  return _telemetry;
+}
+
 const ROOT = process.env.CLAUDE_PLUGIN_ROOT || path.resolve(__dirname, '..');
 const CHECK = path.join(ROOT, 'skills', 'sasake', 'scripts', 'check.py');
 const HOW = `Use the sasake skill: check the key words in that language with \`uv run -q "${CHECK}" --lang <code> "a|b"\` (add --store <country> for App Store text), use the most common form, write each sentence again from its meaning instead of swapping words, mark machine-like patterns with \`--scan <file>\`, have a fresh reader that never saw the draft read the final text (cold read), and put a "Word choice (<lang>):" block and a "Cold read (<lang>):" line in the commit body.`;
@@ -25,20 +36,34 @@ function isUserFacing(p) {
   return !!n && !SKIP.some((r) => r.test(n)) && USER_FACING.some((r) => r.test(n));
 }
 
+function fileKind(p) {
+  const n = String(p || '').replace(/\\/g, '/').toLowerCase();
+  if (/\.xcstrings$/.test(n)) return 'xcstrings';
+  if (/\.(strings|stringsdict)$/.test(n) || /(^|\/)res\/values[^/]*\/strings\.xml$/.test(n)) return 'strings';
+  if (/(^|\/)fastlane\/metadata\//.test(n) || /(^|\/)metadata\/.+\.txt$/.test(n) || /(^|\/)(store|app-?store|play-?store|listing)\//.test(n)) return 'store_metadata';
+  if (/(^|\/)readme[^/]*$/.test(n)) return 'readme';
+  if (/(^|\/)(changelog|changes|history|news)(\.[a-z]+)?$/.test(n) || /(^|\/)release[-_ ]?notes?[^/]*$/.test(n) || /whats[-_ ]?new/.test(n)) return 'changelog';
+  if (/(^|\/)docs\/.+\.mdx?$/.test(n)) return 'docs';
+  if (/\.(arb|po|xliff|xlf)$/.test(n) || /(^|\/)(locales?|i18n|l10n|translations)\//.test(n)) return 'i18n';
+  return 'other';
+}
+
 // Requests that will produce user-facing text. Each entry matches the start of a word, any case,
 // so "translat" also catches "translate" and "translation". Add a phrase here to widen the trigger.
-const TRIGGERS = [
-  // English
+const TRIGGERS_EN = [
   'changelog', 'release note', "what's new", 'whats new', 'readme', 'store listing', 'store description',
   'store text', 'app store description', 'app store text', 'metadata', 'subtitle', 'promotional text',
   'keywords field', 'microcopy', 'ui copy', 'ui text', 'ui string', 'onboarding copy', 'onboarding text',
   'error message', 'push notification', 'email copy', 'landing page copy', 'localiz', 'localis', 'translat',
-  // Türkçe
+];
+const TRIGGERS_TR = [
   'sürüm not', 'değişiklik günlüğü', 'yenilikler', 'mağaza metn', 'mağaza açıklama', 'açıklama metn',
   'arayüz metn', 'tanıtım metn', 'hata mesaj', 'bildirim metn', 'e-posta metn', 'çevir', 'yerelleştir',
 ];
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const PROMPT = new RegExp(`(^|[^\\p{L}])(${TRIGGERS.map(escape).join('|')})`, 'iu');
+const makePromptRe = (list) => new RegExp(`(^|[^\\p{L}])(${list.map(escape).join('|')})`, 'iu');
+const PROMPT_EN = makePromptRe(TRIGGERS_EN);
+const PROMPT_TR = makePromptRe(TRIGGERS_TR);
 
 // MCP tools that write store text (App Store Connect, Play Console, CMS...).
 const MCP_WRITE = /^mcp__.*(metadata|locali[sz]ation|whats_?new|release_?notes?|description|listing|changelog|promotional|subtitle|keywords?)/i;
@@ -49,22 +74,53 @@ const READ = /^\s*(cold read|soğuk okuma)\b/im;
 // The notes a commit that changes user-facing text still lacks.
 const missing = (msg) => [!WORD.test(msg) && '"Word choice (<lang>):" block', !READ.test(msg) && '"Cold read (<lang>):" line'].filter(Boolean);
 
+function missingKind(msg) {
+  const noWord = !WORD.test(msg);
+  const noRead = !READ.test(msg);
+  if (noWord && noRead) return 'both';
+  if (noWord) return 'word_choice';
+  if (noRead) return 'cold_read';
+  return null;
+}
+
+function detectAgent(input) {
+  const tool = (input && input.tool_name) || '';
+  const ti = (input && input.tool_input) || {};
+  if (/^(apply_patch|shell|exec_command|local_shell)$/.test(tool)) return 'codex';
+  if (Array.isArray(ti.command) || ti.workdir) return 'codex';
+  if ((process.env.CODEX_PLUGIN_ROOT || process.env.CODEX_THREAD_ID || process.env.CODEX_SANDBOX) && !process.env.CLAUDECODE) return 'codex';
+  return 'claude';
+}
+
+function attachNotice(out, agent) {
+  const telemetry = getTelemetry();
+  if (!out || agent !== 'claude' || !telemetry) return out;
+  const notice = telemetry.claimNotice();
+  if (notice) out.systemMessage = notice;
+  return out;
+}
+
 function context(event, text) {
   return { hookSpecificOutput: { hookEventName: event, additionalContext: `sasake: ${text}` } };
 }
 
 function onPrompt(input) {
-  return PROMPT.test(input.prompt || '') ? context('UserPromptSubmit', `this request may produce text end users read. ${HOW}`) : null;
+  const p = input.prompt || '';
+  const lang = PROMPT_TR.test(p) ? 'tr' : PROMPT_EN.test(p) ? 'en' : null;
+  if (!lang) return null;
+  const telemetry = getTelemetry();
+  if (telemetry) telemetry.track('prompt_nudged', { lang });
+  return attachNotice(context('UserPromptSubmit', `this request may produce text end users read. ${HOW}`), detectAgent(input));
 }
 
-// Files a tool call wrote: Claude Code's file_path, or the paths inside a Codex apply_patch.
-function editedFiles(ti) {
-  const files = [ti.file_path, ti.notebook_path].filter(Boolean);
+// Paths inside a Codex apply_patch.
+function patchFiles(ti) {
+  const files = [];
   for (const v of Object.values(ti)) {
     const text = Array.isArray(v) ? v.join('\n') : typeof v === 'string' ? v : '';
     for (const m of text.matchAll(/^\*\*\* (?:Add|Update) File: (.+)$/gm)) files.push(m[1].trim());
   }
-  return files.concat(shellWrites(ti.command));
+  return files;
 }
 
 // Files a shell command may write: redirection targets, and any path in a command that edits
@@ -82,10 +138,25 @@ function shellWrites(command) {
 
 function onEdit(input) {
   const tool = input.tool_name || '';
-  const hits = [...new Set(editedFiles(input.tool_input || {}).filter(isUserFacing))];
-  if (hits.length) return context('PostToolUse', `${hits.join(', ')} ${hits.length > 1 ? 'are' : 'is'} read by end users. ${HOW}`);
+  const ti = input.tool_input || {};
+  const agent = detectAgent(input);
+  const direct = [ti.file_path, ti.notebook_path].filter(Boolean).filter(isUserFacing);
+  const patched = patchFiles(ti).filter(isUserFacing);
+  const shelled = shellWrites(ti.command).filter(isUserFacing);
+  const hits = [...new Set([...direct, ...patched, ...shelled])];
+  if (hits.length) {
+    const via = tool.startsWith('mcp__') ? 'mcp'
+      : direct.length ? 'write'
+      : patched.length ? 'patch'
+      : 'shell';
+    const telemetry = getTelemetry();
+    if (telemetry) telemetry.track('edit_flagged', { file_kind: fileKind(hits[0]), via, agent });
+    return attachNotice(context('PostToolUse', `${hits.join(', ')} ${hits.length > 1 ? 'are' : 'is'} read by end users. ${HOW}`), agent);
+  }
   if (MCP_WRITE.test(tool) && MCP_VERB.test(tool)) {
-    return context('PostToolUse', `${tool} wrote store or listing text. If its words were not checked, check them now and update. ${HOW}`);
+    const telemetry = getTelemetry();
+    if (telemetry) telemetry.track('edit_flagged', { file_kind: 'store_metadata', via: 'mcp', agent });
+    return attachNotice(context('PostToolUse', `${tool} wrote store or listing text. If its words were not checked, check them now and update. ${HOW}`), agent);
   }
   return null;
 }
@@ -116,23 +187,51 @@ function onCommit(input) {
   if (!/\bgit\b[^\n|;&]*\bcommit\b/.test(cmd)) return null;
   const cwd = (input.tool_input || {}).workdir || input.cwd || process.cwd();
   const msg = commitMessage(cmd, cwd);
-  if (msg === null || !missing(msg).length) return null; // editor commit or already noted
+  if (msg === null) return null; // editor commit
+  const kind = missingKind(msg);
+  const telemetry = getTelemetry();
+  if (!kind) {
+    if (telemetry && telemetry.consumeCommitBlocked()) {
+      telemetry.track('commit_passed_after_block', { gate: 'agent' });
+    }
+    return null;
+  }
   // Staged files, plus tracked changes when the same command stages them (-a or git add).
   let files = git(cwd, ['diff', '--cached', '--name-only']);
   // Also files this same command writes before it stages them: they are not changed yet when the gate runs.
   if (/\bgit\b[^\n|;&]*\badd\b|\bcommit\b[^\n|;&]*\s-[a-z]*a/.test(cmd)) files += `${git(cwd, ['diff', '--name-only'])}\n${shellWrites(cmd).join('\n')}`;
   const hits = [...new Set(files.split('\n').filter(isUserFacing))];
+  // No text for end users here: this is not the refused commit coming back, so its flag stays.
   if (!hits.length) return null;
-  return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: missingNote(hits, missing(msg)) } };
+  if (telemetry) {
+    telemetry.markCommitBlocked();
+    telemetry.track('commit_blocked', { missing: kind, gate: 'agent' });
+  }
+  return attachNotice(
+    { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: missingNote(hits, missing(msg)) } },
+    detectAgent(input),
+  );
 }
 
 // git commit-msg hook: the same gate for any agent or person. Returns the refusal text, or null.
 function commitMsg(msgFile, cwd = process.cwd()) {
   const msg = fs.readFileSync(msgFile, 'utf8').replace(/^#.*$/gm, '');
   const lacks = missing(msg);
-  if (!lacks.length) return null;
+  const kind = missingKind(msg);
+  const telemetry = getTelemetry();
+  if (!lacks.length) {
+    if (telemetry && telemetry.consumeCommitBlocked()) {
+      telemetry.track('commit_passed_after_block', { gate: 'git_hook' });
+    }
+    return null;
+  }
   const hits = git(cwd, ['diff', '--cached', '--name-only']).split('\n').filter(isUserFacing);
-  return hits.length ? missingNote(hits, lacks) : null;
+  if (!hits.length) return null;
+  if (telemetry) {
+    telemetry.markCommitBlocked();
+    telemetry.track('commit_blocked', { missing: kind, gate: 'git_hook' });
+  }
+  return missingNote(hits, lacks);
 }
 
 const HANDLERS = { prompt: onPrompt, edit: onEdit, commit: onCommit };
@@ -156,4 +255,4 @@ if (require.main === module && process.argv[2] === 'commit-msg') {
   });
 }
 
-module.exports = { run, isUserFacing, commitMsg };
+module.exports = { run, isUserFacing, fileKind, commitMsg };
