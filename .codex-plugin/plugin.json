@@ -1,6 +1,6 @@
 {
   "name": "sasake",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Simple words, with evidence, in every language: checks each key word of user-facing text against real use, picks the form people use and search for, and puts the evidence in the commit. Hooks remind on prompts and edits, and hold a commit without a word-choice note.",
   "author": {
     "name": "Eray Endes",

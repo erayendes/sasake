@@ -48,7 +48,7 @@ Every event includes the following parameters (and `app_version`, `release_chann
 
 | Parameter | Type | Allowed values / format |
 |---|---|---|
-| `app_version` | string | Plugin version from `package.json` (fallback `0.1.1` for standalone copied scripts) |
+| `app_version` | string | Plugin version from `package.json` (fallback `0.2.0` for standalone copied scripts) |
 | `release_channel` | string | `beta` when `app_version` contains `-`, else `stable` |
 | `platform` | string | `darwin`, `linux`, `win32`, etc. (`process.platform` / `sys.platform`) |
 | `os_major` | string | Major OS release number (`os.release()` / `platform.release()` before first `.`) |

@@ -7,7 +7,7 @@ const path = require('node:path');
 
 const GA4_MEASUREMENT_ID = 'G-90VG46ZDBW';
 const GA4_API_SECRET = 'Xilr3v8wTcCsnjaKJDbG3g';
-const DEFAULT_VERSION = '0.1.1';
+const DEFAULT_VERSION = '0.2.0';
 
 const NOTICE = 'sasake collects anonymous usage data: version, event names and settings. It never sends prompts, paths or file contents. Turn it off with SASAKE_TELEMETRY=0. Details: https://github.com/erayendes/sasake#telemetry';
 
