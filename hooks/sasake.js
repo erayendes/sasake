@@ -92,14 +92,6 @@ function detectAgent(input) {
   return 'claude';
 }
 
-function attachNotice(out, agent) {
-  const telemetry = getTelemetry();
-  if (!out || agent !== 'claude' || !telemetry) return out;
-  const notice = telemetry.claimNotice();
-  if (notice) out.systemMessage = notice;
-  return out;
-}
-
 function context(event, text) {
   return { hookSpecificOutput: { hookEventName: event, additionalContext: `sasake: ${text}` } };
 }
@@ -110,7 +102,7 @@ function onPrompt(input) {
   if (!lang) return null;
   const telemetry = getTelemetry();
   if (telemetry) telemetry.track('prompt_nudged', { lang });
-  return attachNotice(context('UserPromptSubmit', `this request may produce text end users read. ${HOW}`), detectAgent(input));
+  return context('UserPromptSubmit', `this request may produce text end users read. ${HOW}`);
 }
 
 // Paths inside a Codex apply_patch.
@@ -151,12 +143,12 @@ function onEdit(input) {
       : 'shell';
     const telemetry = getTelemetry();
     if (telemetry) telemetry.track('edit_flagged', { file_kind: fileKind(hits[0]), via, agent });
-    return attachNotice(context('PostToolUse', `${hits.join(', ')} ${hits.length > 1 ? 'are' : 'is'} read by end users. ${HOW}`), agent);
+    return context('PostToolUse', `${hits.join(', ')} ${hits.length > 1 ? 'are' : 'is'} read by end users. ${HOW}`);
   }
   if (MCP_WRITE.test(tool) && MCP_VERB.test(tool)) {
     const telemetry = getTelemetry();
     if (telemetry) telemetry.track('edit_flagged', { file_kind: 'store_metadata', via: 'mcp', agent });
-    return attachNotice(context('PostToolUse', `${tool} wrote store or listing text. If its words were not checked, check them now and update. ${HOW}`), agent);
+    return context('PostToolUse', `${tool} wrote store or listing text. If its words were not checked, check them now and update. ${HOW}`);
   }
   return null;
 }
@@ -207,10 +199,7 @@ function onCommit(input) {
     telemetry.markCommitBlocked();
     telemetry.track('commit_blocked', { missing: kind, gate: 'agent' });
   }
-  return attachNotice(
-    { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: missingNote(hits, missing(msg)) } },
-    detectAgent(input),
-  );
+  return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: missingNote(hits, missing(msg)) } };
 }
 
 // git commit-msg hook: the same gate for any agent or person. Returns the refusal text, or null.

@@ -25,7 +25,6 @@ Fields stored under `telemetry`:
 | Field | Type | Purpose |
 |---|---|---|
 | `clientId` | string (UUID v4) | Random anonymous machine identifier (`crypto.randomUUID` / `uuid.uuid4`) |
-| `noticeShown` | boolean | Ensures the first-run telemetry notice is shown once per machine |
 | `commitBlocked` | boolean | Set when a commit is refused; cleared when `commit_passed_after_block` fires |
 
 ## Off Rules & Environment Variables
@@ -122,14 +121,3 @@ No event is sent on empty/no-op hook runs. Never send free text, file paths, che
 `installed` -> `edit_flagged` -> `commit_blocked` -> `commit_passed_after_block`
 
 Supporting activation metrics: `prompt_nudged` (hook relevance by language) and `check_run` (tool execution by language and mode).
-
-## First-Run Notice
-
-Shown once per machine when telemetry is enabled:
-
-> sasake collects anonymous usage data: version, event names and settings. It never sends prompts, paths or file contents. Turn it off with SASAKE_TELEMETRY=0. Details: https://github.com/erayendes/sasake#telemetry
-
-- In Claude Code hooks: attached as top-level `systemMessage` on the first hook output that sends an event.
-- In Codex hooks: skipped (Codex hooks have no `systemMessage`); shown by the CLI installer instead.
-- In `cli/sasake.js install`: printed to `stdout` on a non-dry-run install.
-- When telemetry is disabled: never shown and `telemetry.json` is not written.

@@ -167,7 +167,7 @@ test('fileKind classifies user-facing paths into fixed set', () => {
   assert.strictEqual(fileKind('unknown/file.bin'), 'other');
 });
 
-test('opt-out and not-a-user hooks send nothing, spawn nothing, and show no notice', async () => {
+test('opt-out and not-a-user hooks send nothing and spawn nothing', async () => {
   const dir = makeInstalledCopy();
   const stateDir = path.join(dir, 'state');
   const logFile = path.join(dir, 'events.ndjson');
@@ -185,16 +185,13 @@ test('opt-out and not-a-user hooks send nothing, spawn nothing, and show no noti
     ];
     for (const extra of cases) {
       const env = cleanEnv({ SASAKE_STATE_DIR: stateDir, SASAKE_TELEMETRY_LOG: logFile, ...extra });
-      const raw = runHook(dir, 'prompt', { prompt: "Write the What's New text" }, env);
-      const out = JSON.parse(raw);
-      assert.strictEqual(out.systemMessage, undefined, `no notice for ${JSON.stringify(extra)}`);
+      runHook(dir, 'prompt', { prompt: "Write the What's New text" }, env);
     }
 
     // Running from a git checkout sends nothing
     fs.writeFileSync(path.join(dir, '.git'), 'gitdir: .\n');
     const gitEnv = cleanEnv({ SASAKE_STATE_DIR: stateDir, SASAKE_TELEMETRY_LOG: logFile });
-    const rawGit = runHook(dir, 'prompt', { prompt: "Write the What's New text" }, gitEnv);
-    assert.strictEqual(JSON.parse(rawGit).systemMessage, undefined);
+    runHook(dir, 'prompt', { prompt: "Write the What's New text" }, gitEnv);
 
     await new Promise((r) => setTimeout(r, 200));
     assert.strictEqual(fs.existsSync(logFile), false, 'no events written when telemetry is off');
@@ -214,7 +211,7 @@ test('opt-out and not-a-user hooks send nothing, spawn nothing, and show no noti
   }
 });
 
-test('hooks send events via detached child, show notice once in Claude Code, skip notice in Codex', async () => {
+test('hooks send events via detached child in Claude Code and Codex', async () => {
   const dir = makeInstalledCopy();
   const stateDir = path.join(dir, 'state');
   const logFile = path.join(dir, 'events.ndjson');
@@ -225,14 +222,14 @@ test('hooks send events via detached child, show notice once in Claude Code, ski
     const codexOut = JSON.parse(runHook(dir, 'edit', { tool_name: 'apply_patch', tool_input: { input: patch } }, env));
     assert.strictEqual(codexOut.systemMessage, undefined, 'Codex hook must not emit systemMessage');
 
-    // 2. First Claude Code hook: shows notice once while keeping additionalContext
+    // 2. Claude Code prompt hook keeps additionalContext
     const firstOut = JSON.parse(runHook(dir, 'prompt', { prompt: "Write the What's New text" }, env));
-    assert.strictEqual(firstOut.systemMessage, telemetry.NOTICE);
+    assert.strictEqual(firstOut.systemMessage, undefined);
     assert.match(firstOut.hookSpecificOutput.additionalContext, /sasake/);
 
-    // 3. Second Claude Code hook: no notice
+    // 3. Claude Code edit hook
     const secondOut = JSON.parse(runHook(dir, 'edit', { tool_name: 'Edit', tool_input: { file_path: '/p/README.md' } }, env));
-    assert.strictEqual(secondOut.systemMessage, undefined, 'notice must show only once');
+    assert.strictEqual(secondOut.systemMessage, undefined);
 
     // 4. Shell edit and MCP edit
     runHook(dir, 'edit', { tool_name: 'Bash', tool_input: { command: 'echo hi >> CHANGELOG.md' } }, env);
@@ -304,24 +301,21 @@ test('commit_blocked and commit_passed_after_block work for both agent and git_h
   }
 });
 
-test('cli install sends installed event with sorted targets and prints notice once', async () => {
+test('cli install sends installed event with sorted targets', async () => {
   const dir = makeInstalledCopy();
   const fakeHome = fs.mkdtempSync(path.join(os.tmpdir(), 'sasake-home-'));
   const stateDir = path.join(dir, 'state');
   const logFile = path.join(dir, 'events.ndjson');
   const env = cleanEnv({ HOME: fakeHome, USERPROFILE: fakeHome, SASAKE_STATE_DIR: stateDir, SASAKE_TELEMETRY_LOG: logFile });
   try {
-    // Dry run sends nothing and prints no notice
-    const dryOut = execFileSync(process.execPath, [path.join(dir, 'cli', 'sasake.js'), 'install', '--only', 'codex,claude', '--dry-run'], { encoding: 'utf8', env });
-    assert.doesNotMatch(dryOut, /SASAKE_TELEMETRY=0/);
+    // Dry run sends nothing
+    execFileSync(process.execPath, [path.join(dir, 'cli', 'sasake.js'), 'install', '--only', 'codex,claude', '--dry-run'], { encoding: 'utf8', env });
 
-    // Real install sends installed with sorted targets and prints notice once
-    const out1 = execFileSync(process.execPath, [path.join(dir, 'cli', 'sasake.js'), 'install', '--only', 'codex,claude'], { encoding: 'utf8', env });
-    assert.ok(out1.includes(telemetry.NOTICE), 'first install prints notice');
+    // Real install sends installed with sorted targets
+    execFileSync(process.execPath, [path.join(dir, 'cli', 'sasake.js'), 'install', '--only', 'codex,claude'], { encoding: 'utf8', env });
 
-    // Second install sends installed again but does NOT repeat notice
-    const out2 = execFileSync(process.execPath, [path.join(dir, 'cli', 'sasake.js'), 'install', '--only', 'cursor'], { encoding: 'utf8', env });
-    assert.ok(!out2.includes(telemetry.NOTICE), 'second install must not repeat notice');
+    // Second install sends installed again
+    execFileSync(process.execPath, [path.join(dir, 'cli', 'sasake.js'), 'install', '--only', 'cursor'], { encoding: 'utf8', env });
 
     const entries = await waitForEvents(logFile, 2);
     assert.strictEqual(entries.length, 2);
