@@ -9,8 +9,6 @@ const GA4_MEASUREMENT_ID = 'G-90VG46ZDBW';
 const GA4_API_SECRET = 'Xilr3v8wTcCsnjaKJDbG3g';
 const DEFAULT_VERSION = '0.2.0';
 
-const NOTICE = 'sasake collects anonymous usage data: version, event names and settings. It never sends prompts, paths or file contents. Turn it off with SASAKE_TELEMETRY=0. Details: https://github.com/erayendes/sasake#telemetry';
-
 const NAME_RE = /^[a-z][a-z0-9_]{0,39}$/;
 const MAX_PARAMS = 25;
 const MAX_VALUE_LEN = 100;
@@ -222,15 +220,6 @@ function track(name, params = {}) {
   }
 }
 
-function claimNotice(env = process.env) {
-  if (!isEnabled(env)) return null;
-  const state = readState(env);
-  if (state.telemetry.noticeShown) return null;
-  state.telemetry.noticeShown = true;
-  writeState(state, env);
-  return NOTICE;
-}
-
 function markCommitBlocked(env = process.env) {
   if (!isEnabled(env)) return;
   const state = readState(env);
@@ -256,7 +245,6 @@ module.exports = {
   GA4_MEASUREMENT_ID,
   GA4_API_SECRET,
   DEFAULT_VERSION,
-  NOTICE,
   track,
   isEnabled,
   isOptedOut,
@@ -269,7 +257,6 @@ module.exports = {
   getStatePath,
   readState,
   writeState,
-  claimNotice,
   markCommitBlocked,
   consumeCommitBlocked,
 };

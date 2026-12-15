@@ -52,10 +52,6 @@ function install() {
   }
   console.log('\nSkill only. Claude Code and Codex get the hooks too with the plugin (see README).');
   console.log('For the commit gate in any agent, run in a repo:  npx sasake git-hook');
-  if (!has('--dry-run')) {
-    const notice = telemetry.claimNotice();
-    if (notice) console.log(`\n${notice}`);
-  }
 }
 
 function uninstall() {
