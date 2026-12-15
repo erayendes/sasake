@@ -33,7 +33,7 @@ from pathlib import Path
 
 GA4_MEASUREMENT_ID = "G-90VG46ZDBW"
 GA4_API_SECRET = "Xilr3v8wTcCsnjaKJDbG3g"
-DEFAULT_VERSION = "0.2.0"
+DEFAULT_VERSION = "0.2.1"
 _TELEMETRY_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 _TELEMETRY_MAX_PARAMS = 25
 _TELEMETRY_MAX_LEN = 100
@@ -466,14 +466,14 @@ def _telemetry_self_check() -> None:
 
         # Payload shape, shared state file, and limits
         state_env = {"SASAKE_STATE_DIR": str(root / "state")}
-        payload = _telemetry_build_payload("check_run", {"lang": "tr", "store": "true", "scan": "false"}, env=state_env, version="0.2.0-beta.1")
+        payload = _telemetry_build_payload("check_run", {"lang": "tr", "store": "true", "scan": "false"}, env=state_env, version="0.2.1-beta.1")
         assert payload is not None
         assert payload["client_id"]
         assert payload["user_properties"]["release_channel"] == {"value": "beta"}
         ev = payload["events"][0]
         assert ev["name"] == "check_run"
         p = ev["params"]
-        assert p["app_version"] == "0.2.0-beta.1"
+        assert p["app_version"] == "0.2.1-beta.1"
         assert p["release_channel"] == "beta"
         assert p["engagement_time_msec"] == 1
         assert isinstance(p["session_id"], str) and p["session_id"].isdigit()
