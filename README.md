@@ -82,6 +82,30 @@ A rewrite must keep the facts. `--compare` checks the rewrite against the origin
 uv run check.py --compare old.md new.md --lang en
 ```
 
+## Packs
+
+The scan rules live in packs. Each pack covers one language or one text type. Most are on by default. The `inclusive` pack is off until you add it. It marks words such as whitelist or manpower and gives a neutral word for each. Turn packs on and off in `.sasake.json`:
+
+```json
+{ "packs": ["inclusive", "-store", "./team-pack.json"] }
+```
+
+A name turns a pack on. `-name` turns it off. A path that ends in `.json` adds your own pack. Each pack includes sentences that must be flagged and sentences that must not. `--test-rule` runs them and exits with 1 if one fails:
+
+```bash
+uv run check.py --test-rule tr
+```
+
+[references/packs.md](skills/sasake/references/packs.md) lists every pack and shows the format for your own.
+
+## In your editor
+
+sasake runs as a language server, so your editor can mark sentences while you type. Start it with `npx sasake lsp` or `uv run check.py --lsp`. Each flagged paragraph gets a mark on its first line. The server reads `lang`, `packs` and `skip` from `.sasake.json`.
+
+For Neovim 0.11 or later, copy [editors/neovim.lua](editors/neovim.lua) into your `init.lua`. It sets up the server with `vim.lsp.config` and `vim.lsp.enable` for Markdown and text files.
+
+For VS Code, install a generic LSP client extension and point it at `npx -y sasake lsp`. sasake has no extension of its own. [editors/vscode.md](editors/vscode.md) has the settings.
+
 ## Measured
 
 [evals/](evals/) contains 64 short English and Turkish samples with the flags each should get, plus 54 samples that should pass with no flags. On the 20 held-out samples, the scan caught 36 of the 40 flags the set expects, and every flag it raised was correct. It flagged none of the 54 samples that should pass, and CI fails if it flags more than 10% of them. With the skill in the prompt, Claude Sonnet's rewrites averaged 0.10 flags, against 0.30 to 0.50 without it. Both Sonnet and GPT-6.2 Sol wrote rewrites that were easier to read with the skill. One rewrite with the skill dropped a fact. The full numbers, dates and caveats are in [evals/RESULTS.md](evals/RESULTS.md).
@@ -209,7 +233,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
-      - uses: erayendes/sasake@v0.4.0
+      - uses: erayendes/sasake@v1.0.0
 ```
 
 Keep `fetch-depth: 0`. The gate needs every commit in the pull request, and a shallow checkout has only the last one. The scan reports warnings. Add `with: { strict: 'true' }` to the sasake step to make those warnings fail the job. GitHub's own `setup-node` is the only action it uses, and it installs uv with pip.
@@ -229,7 +253,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
-      - uses: erayendes/sasake@v0.9.0
+      - uses: erayendes/sasake@v1.0.0
         with: { comment: 'true' }
 ```
 
@@ -240,7 +264,7 @@ The job needs `pull-requests: write` to post the comment. It uses its `GITHUB_TO
 ```yaml
 repos:
   - repo: https://github.com/erayendes/sasake
-    rev: v0.4.0
+    rev: v1.0.0
     hooks:
       - id: sasake-scan
       - id: sasake-commit-msg
@@ -256,16 +280,22 @@ Put a `.sasake.json` file in the root of your repository. All keys are optional.
 {
   "lang": "tr",
   "store": "tr",
+  "packs": ["inclusive", "-store"],
   "rules": "sasake-rules.json",
   "skip": ["vendor/**", "docs/legacy/**"]
 }
 ```
 
 - `lang` and `store` are the defaults for `--lang` and `--store`. A flag you pass wins.
-- `rules` adds your own patterns to `--scan`. Set it to a file path or to the list of patterns itself. Each rule looks like `{"name": "...", "regex": "...", "lang": "en", "kind": "ban"}`. `kind` is `ban` or `cap`, `lang` can be `any`, and `fix` is optional.
+- `packs` turns scan packs on and off. See [Packs](#packs).
+- `rules` adds your own patterns to `--scan`, as one more project pack. Set it to a file path or to the list of patterns itself. Each rule looks like `{"name": "...", "regex": "...", "lang": "en", "kind": "ban"}`. `kind` is `ban` or `cap`, `lang` can be `any`, and `fix` is optional.
 - `skip` lists files that `--scan` and the hooks leave out. The globs are relative to the repository root, and `**` matches any number of folders. The git hook and the GitHub Action print the files they left out.
 
 - `glossary` points to the project's glossary in JSON, CSV or TBX. Lokalise, Crowdin and Tolgee can export glossaries in these formats. Each JSON entry has a `term` and can also have `lang` and an `avoid` list. CSV uses the same column names; separate the words in `avoid` with semicolons. If a candidate is a project term, or the winner is in an `avoid` list, sasake prints the project term below the list of candidates. The winner stays the same.
+
+## Stable interface
+
+From 1.0, the command-line flags stay backward compatible through every 1.x release. So does the JSON from `--scan --format json` and the MCP `scan_text` tool, which [schema/scan.json](schema/scan.json) describes. New flags and new fields can come in a 1.x release. Removing a flag or a field needs 2.0. If a flag gets a new name, the old name keeps working and prints a one-line notice.
 
 ## Limits
 

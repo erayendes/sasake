@@ -20,6 +20,14 @@ def has(found, label):
 
 
 class ScanCases(unittest.TestCase):
+    def test_installed_packs_include_every_case(self):
+        for path in sorted((ROOT / "test" / "scan_cases").glob("*.json")):
+            examples = check.packs.BUILTINS[path.stem].EXAMPLES
+            for case in json.loads(path.read_text(encoding="utf-8")):
+                with self.subTest(lang=path.stem, label=case["label"]):
+                    for outcome in ("hit", "miss"):
+                        self.assertLessEqual(set(case[outcome]), set(examples[case["label"]][outcome]))
+
     def test_cases(self):
         for path in sorted((ROOT / "test" / "scan_cases").glob("*.json")):
             lang = path.stem

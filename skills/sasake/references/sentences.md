@@ -74,6 +74,10 @@ The word check measures one word at a time. A sentence made of common words can 
 
 The shapes are signs, not a full list. A sentence that matches none of them can still be wrong; the steps below catch the rest.
 
+## Packs
+
+The scan reads the rows above from packs: the English rows from [packs/en.py](../packs/en.py), the Turkish rows from [packs/tr.py](../packs/tr.py), and the dash and question rows from [packs/any.py](../packs/any.py). Each pack keeps sentences that must and must not get each mark, and `--test-rule` checks them. [packs.md](packs.md) lists every pack and shows how to turn one on or off.
+
 ## Text types
 
 `--kind` (or the file path) picks a profile. The numbers are starting values; the tests tune them.
@@ -105,3 +109,4 @@ Rewritten in our own words from:
 - [humanizer](https://github.com/blader/humanizer) (MIT): chatbot leftovers, text that describes itself, and the weak-pattern rule
 - Türk Dil Kurumu, [Yazım Kılavuzu](https://yazim.tdk.gov.tr/index.html): the spelling rules for de/da, ki and mi; rows written in our own words
 - [unslop](https://github.com/theclaymethod/unslop) (idea only, no code or text taken): sentence length variation as a whole-file sign
+- [alex](https://github.com/get-alex/alex) (MIT, idea only, no list taken): a word list for the `inclusive` pack; every entry and reason is our own

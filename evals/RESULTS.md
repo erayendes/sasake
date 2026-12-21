@@ -8,6 +8,10 @@ From `evals/scan_eval.py` on `evals.json` (32 English and 32 Turkish cases, 22 `
 
 The false-alarm limit is **0.10**: the eval fails when more than 10% of the adversarial texts get any mark.
 
+### 2026-12-21, sasake 1.0.0
+
+The same numbers as 0.7.0 below: moving the rules into packs changed no result. en test recall 88.9% (16/18), tr test 90.9% (20/22), tune 100% in both, precision 100% everywhere, false alarms 0 of 54.
+
 ### 2026-12-21, sasake 0.7.0
 
 | Lang | Split | Cases | Recall | Precision |
@@ -34,6 +38,21 @@ From `evals/run_models.py` on the `test` cases only. Each model rewrote every ca
 - **Meaning errors:** facts added plus `keep` facts lost (lower is better).
 - **Meaning warnings:** dropped names or numbers, changed negation or modal verbs, from `check.py --compare`.
 - **Readability change:** rewrite score minus input score; Flesch Reading Ease for English, Ateşman for Turkish (higher is easier).
+
+### 2026-12-21, sasake 1.0.0, claude-sonnet-5-5 (sonnet)
+
+| Model | Skill | Lang | Texts | Failed | Marks per text | Meaning errors | Meaning warnings | Readability change |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| input | n/a | en | 10 | 0 | 1.70 | 0 | 0 | 0.0 |
+| input | n/a | tr | 10 | 0 | 2.10 | 0 | 0 | 0.0 |
+| claude:sonnet | with | en | 10 | 0 | 0.10 | 0 | 5 | +3.9 |
+| claude:sonnet | with | tr | 10 | 0 | 0.10 | 0 | 7 | +12.4 |
+| claude:sonnet | without | en | 10 | 0 | 0.40 | 0 | 6 | -1.8 |
+| claude:sonnet | without | tr | 10 | 0 | 0.30 | 0 | 7 | +3.7 |
+
+What it shows: the same picture as 0.7.0. With the skill, Sonnet left fewer marks (en 0.40 → 0.10, tr 0.30 → 0.10) and wrote easier text, and this time no rewrite lost a fact. All 40 GPT-6.2 Sol calls failed because the account ran out of credits, so this run has one model family only; the 0.7.0 run below has both.
+
+Command: `python3 evals/run_models.py --claude-config-dir ~/.claude-work --codex-home ~/.codex-work --out evals/out/2026-12-21-v1` (80 calls, 40 failed).
 
 ### 2026-12-21, sasake 0.7.0, claude-sonnet-5-5 (sonnet), gpt-6.2-sol
 

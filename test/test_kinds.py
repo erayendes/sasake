@@ -59,6 +59,16 @@ class StoreTests(unittest.TestCase):
         self.assertEqual([f["label"] for f in scan(path, kind="store")], ["over limit: keywords 102/100"])
         self.assertEqual(scan(path, kind="docs"), [])
 
+    def test_prices_are_scoped_to_titles_and_subtitles(self):
+        titles = [self.write("en-US/name.txt", "Free maps"),
+                  self.write("tr-TR/subtitle.txt", "Harita 99 TL"),
+                  self.write("android/en-US/title.txt", "Maps $1.99")]
+        description = self.write("en-US/description.txt", "Free for the first week.")
+        self.assertEqual([f["label"] for f in scan(*titles, description)], ["price in name or subtitle"] * 3)
+        description.write_text("Best app for trips", encoding="utf-8")
+        self.assertEqual([f["label"] for f in scan(description)], ["store ranking claim"])
+        self.assertEqual(scan(*titles, description, kind="docs"), [])
+
     def test_keyword_notice_and_repeat_use_existing_output_formats(self):
         self.write("en-US/subtitle.txt", "Trip Planner")
         path = self.write("en-US/keywords.txt", "planner,\n INK,ink")

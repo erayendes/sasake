@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.0.0
+
+From this release on, flags and the `--format json` output stay backward compatible through 1.x. Removing a flag needs 2.0.
+
+- Scan rules now live in packs: `any`, `en`, `tr`, `docs`, `ui`, `store` and `inclusive`. Turn them on or off with `packs` in `.sasake.json` (`"inclusive"`, `"-store"`, `"./team-pack.json"`). `references/packs.md` lists every pack and the format for your own.
+- `--test-rule [PACK[:LABEL]]` runs each rule against its example sentences and exits with 1 when one fails.
+- The new `inclusive` pack is off by default. It flags English and Turkish words that leave people out or assume a gender, such as whitelist, manpower, bayanlar and özürlü, and suggests a neutral word for each.
+- The new `store` pack flags ranking claims such as "#1" or "best app" in store text, and a price or "free" in the name or subtitle.
+- `npx sasake lsp` shows scan flags in your editor. `editors/neovim.lua` sets it up for Neovim 0.11 or later, and `editors/vscode.md` explains how to use it with a generic LSP client in VS Code.
+- `schema/scan.json` describes the `--format json` output, and the tests check real output against it.
+
+### Moving from 0.x
+
+- Every 0.9.0 flag, hook mode and `.sasake.json` key still works. The `rules` key and `--rules` now load as one project pack.
+- `scripts/patterns_en.py` and `scripts/patterns_tr.py` are gone. Code that imported them should import `packs/en.py` and `packs/tr.py`.
+
 ## 0.9.0
 
 - `sasake mcp` starts an MCP server over stdio, so clients that cannot run hooks can still run the checks. Its four tools, `check_words`, `scan_text`, `compare_texts` and `explain_pattern`, use the same code as the CLI.

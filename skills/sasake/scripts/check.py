@@ -35,7 +35,7 @@ Turkish -makta or -mekte endings across a file. Use --kind to override the file 
 inferred from the path. Choose --format text, json or github. With --strict, a scan
 exits with status 1 if it finds marks. Usage errors exit with status 2. Use --fix to
 tidy ellipses and spaces in place. Add patterns with --rules FILE. A .sasake.json
-file can set lang, store, glossary, rules and skip globs. See references/sentences.md.
+file can set lang, store, glossary, packs, rules and skip globs. See references/sentences.md.
 
     uv run check.py --compare old.md new.md --lang en
 
@@ -60,7 +60,7 @@ from pathlib import Path
 
 GA4_MEASUREMENT_ID = "G-90VG46ZDBW"
 GA4_API_SECRET = "Xilr3v8wTcCsnjaKJDbG3g"
-DEFAULT_VERSION = "0.9.0"
+DEFAULT_VERSION = "1.0.0"
 _TELEMETRY_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 _TELEMETRY_MAX_PARAMS = 25
 _TELEMETRY_MAX_LEN = 100
@@ -299,21 +299,13 @@ def pick(rows: list[dict]) -> tuple[str, bool]:
     return best["term"], True
 
 
-# Sentence shapes a script can see (references/sentences.md). Each match is a warning, not a verdict.
-# Every entry is (regex, label, kind). kind "ban" warns even once; "cap" is weak and warns only when
-# a second mark meets it in the same paragraph. Per-language shapes and stock phrases live in
-# patterns_<lang>.py next to this script.
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import patterns_en, patterns_tr  # noqa: E402
+# The skill can be installed without the repository or a Python package manager.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import packs  # noqa: E402
 
-SHAPES = {
-    "any": [(r"\s[—–]\s|—", "dash", "ban"),
-            (r"(^|[.!?]\s+)\S+(\s\S+){0,2}\?\s+\w", "question, then answer", "ban")],
-    "en": patterns_en.SHAPES,
-    "tr": patterns_tr.SHAPES,
-}
-# Stock phrases: (regex, plain alternative or "", kind). Matched case-insensitively.
-PHRASES = {"en": patterns_en.PHRASES, "tr": patterns_tr.PHRASES}
+DEFAULT_RULES, _ = packs.load(Path.cwd(), {})
+SHAPES = DEFAULT_RULES.shapes
+PHRASES = DEFAULT_RULES.phrases
 LONG_SENTENCE = "long sentence, many commas"
 DEFAULT_PROFILE = dict(max_words=20, rhythm=True, density=True, long_sentence=True)
 KIND_PROFILES = {
@@ -325,24 +317,6 @@ KIND_PROFILES = {
     "commit": DEFAULT_PROFILE.copy(),
 }
 KINDS = tuple(KIND_PROFILES)
-
-# Match the entire label, either on its own or inside a Markdown link.
-_LINK_LABEL = (r"(?:click\s+here|here|read\s+more|learn\s+more|buraya\s+tıklayın|tıklayın|"
-               r"devamını\s+okuyun|daha\s+fazla\s+bilgi)[.!?…]*")
-_LINK = re.compile(rf"^{_LINK_LABEL}$|(?<!!)\[\s*{_LINK_LABEL}\s*\]\([^)]*\)", re.I)
-_ERROR = re.compile(r"(?:error|an\s+error\s+occurred|hata|bir\s+hata\s+oluştu)[.!?…:]*", re.I)
-
-
-def _all_caps(text: str) -> bool:
-    return text.isupper() and sum(any(c.isalpha() for c in word) for word in text.split()) > 3
-
-
-_LINK_SHAPE = (_LINK.search, "meaningless link text", "ban")
-KIND_SHAPES = {
-    "readme": [_LINK_SHAPE],
-    "docs": [_LINK_SHAPE],
-    "ui": [_LINK_SHAPE, (_ERROR.fullmatch, "error without cause", "ban"), (_all_caps, "all caps", "cap")],
-}
 
 # App Store Connect Help: App information / Platform version information.
 # Play Console Help: Create and set up your app / Prepare and roll out a release.
@@ -415,7 +389,7 @@ def texts(path: str) -> list[Paragraph]:
     return _paragraphs(Path(path).read_text(encoding="utf-8"))
 
 
-def _paragraphs(raw: str) -> list[Paragraph]:
+def _paragraphs(raw: str, *, token_lines: bool = False) -> list[Paragraph]:
     out = []
     try:
         json.loads(raw)
@@ -445,9 +419,12 @@ def _paragraphs(raw: str) -> list[Paragraph]:
             number += raw.count("\n", pos, token.start())
             pos = token.start()
             value = json.loads(token[1])
-            values.append(value)
+            values.append(Paragraph(value, number) if token_lines else value)
             if value == token[1][1:-1]:
                 first.setdefault(value, number)
+    # Editors need the actual token position even for repeated or escaped strings.
+    if token_lines:
+        return values
     return [Paragraph(value, first.get(value)) for value in values]
 
 
@@ -553,15 +530,27 @@ def _mask(text: str, *, code: str = "code", quotation: str = '"".') -> str:
     return re.sub(r'"[^"]*"|“[^”]*”|«[^»]*»|„[^“”]*[“”]', quotation, text)
 
 
-def find(text: str, lang: str, shapes: dict = SHAPES, kind: str | None = None) -> list[tuple[str, str]]:
-    """Every shape and stock phrase in one text as (label, kind), before any paragraph rule."""
+def rule_matches(text: str, shapes: list, phrases: list):
+    for matcher, label, level in shapes:
+        if callable(matcher):
+            matched = matcher(text)
+        else:
+            matched = re.search(matcher, text, re.I)
+        if matched:
+            yield label, level
+    for rx, plain, level in phrases:
+        if m := re.search(rx, text, re.I):
+            yield f"stock phrase: {m.group(0).lower()}" + (f" (try: {plain})" if plain else ""), level
+
+
+def find(text: str, lang: str, shapes: packs.Rules | dict = DEFAULT_RULES, kind: str | None = None,
+         field_name: str | None = None) -> list[tuple[str, str]]:
+    """Every shape and stock phrase before the paragraph threshold."""
     profile = KIND_PROFILES.get(kind, DEFAULT_PROFILE)
     text = _mask(text)
-    found = [(label, level) for rx, label, level in shapes["any"] + shapes.get(lang, []) if re.search(rx, text, re.I)]
-    found.extend((label, level) for match, label, level in KIND_SHAPES.get(kind, ()) if match(text.strip()))
-    for rx, plain, level in PHRASES.get(lang, []):
-        if m := re.search(rx, text, re.I):
-            found.append((f"stock phrase: {m.group(0).lower()}" + (f" (try: {plain})" if plain else ""), level))
+    if isinstance(shapes, dict):  # Existing callers can pass a language map such as check.SHAPES.
+        shapes = packs.Rules(shapes, PHRASES, DEFAULT_RULES.scoped)
+    found = list(rule_matches(text, *shapes.for_text(lang, kind, field_name)))
     if profile["long_sentence"] and any(
         len(s.split()) > profile["max_words"] and s.count(",") > 2 for s in re.split(r"(?<=[.!?])\s+", text)
     ):
@@ -611,8 +600,8 @@ def read_json(path: Path):
         raise ValueError(f"{path}: {error}") from error
 
 
-def project_config(paths: list[str]) -> tuple[Path, dict]:
-    starts = [Path.cwd()] + [Path(path).resolve().parent for path in paths]
+def project_config(paths: list[str], *, include_cwd: bool = True) -> tuple[Path, dict]:
+    starts = ([Path.cwd()] if include_cwd else []) + [Path(path).resolve().parent for path in paths]
     for start in dict.fromkeys(starts):
         for root in (start, *start.parents):
             path = root / ".sasake.json"
@@ -706,41 +695,46 @@ def skipped(path: str, root: Path, globs: list[str]) -> bool:
     return any(matches_glob(relative, glob) for glob in globs)
 
 
-def load_shapes(root: Path, config: dict, rules_file: str | None) -> tuple[dict, dict]:
-    shapes = {lang: list(entries) for lang, entries in SHAPES.items()}
-    hints = {}
-    sources = []
-    if "rules" in config:
-        rules = config["rules"]
-        if isinstance(rules, str):
-            path = root / rules
-            sources.append((path, read_json(path)))
-        else:
-            sources.append((root / ".sasake.json", rules))
-    if rules_file is not None:
-        sources.append((rules_file, read_json(Path(rules_file))))
-    for source, rules in sources:
-        if not isinstance(rules, list):
-            raise ValueError(f"{source}: expected a JSON list of rules")
-        for i, rule in enumerate(rules, 1):
-            where = f"{source}: rule {i}"
-            if not isinstance(rule, dict):
-                raise ValueError(f"{where} must be an object")
-            for key in ("name", "regex", "lang", "kind"):
-                if not isinstance(rule.get(key), str) or not rule[key].strip():
-                    raise ValueError(f"{where}: {key} must be a nonempty string")
-            if rule["kind"] not in ("ban", "cap"):
-                raise ValueError(f"{where}: kind must be ban or cap")
-            if not isinstance(rule.get("fix", ""), str):
-                raise ValueError(f"{where}: fix must be a string")
-            try:
-                re.compile(rule["regex"], re.I)
-            except (re.error, OverflowError) as error:
-                raise ValueError(f"{where}: invalid regex: {error}") from error
-            shapes.setdefault(rule["lang"], []).append((rule["regex"], rule["name"], rule["kind"]))
-            if rule.get("fix"):
-                hints[rule["lang"], rule["name"]] = rule["fix"]
-    return shapes, hints
+def load_shapes(root: Path, config: dict, rules_file: str | None) -> tuple[packs.Rules, dict]:
+    rules, _ = packs.load(root, config, rules_file)
+    return rules, rules.hints
+
+
+def test_rules(root: Path, config: dict, rules_file: str | None, target: str) -> int:
+    """Test one pack at a time, including disabled packs, before paragraph thresholds."""
+    _, projects = packs.load(root, config, rules_file)
+    name, _, label = target.partition(":")
+    if name.endswith(".json") and name not in projects:
+        projects[name] = packs.project_pack(name, read_json(Path(name)))
+    suites = {name: (pack.SHAPES, pack.PHRASES, pack.EXAMPLES) for name, pack in packs.BUILTINS.items()}
+    for project, (rules, examples) in projects.items():
+        suites[project] = ([rule for entries in rules.shapes.values() for rule in entries], [], examples)
+    if name:
+        if name not in suites:
+            aliases = [path for path in projects if Path(path).stem == name]
+            if len(aliases) != 1:
+                raise ValueError(f"unknown or ambiguous pack {name!r}")
+            name = aliases[0]
+        suites = {name: suites[name]}
+    count = total = failures = 0
+    for pack, (shapes, phrases, examples) in suites.items():
+        if label and label not in examples:
+            raise ValueError(f"unknown rule {pack}:{label}")
+        for key, cases in examples.items():
+            if label and key != label:
+                continue
+            count += 1
+            for outcome in ("hit", "miss"):
+                for sentence in cases[outcome]:
+                    total += 1
+                    found = rule_matches(_mask(sentence), shapes, phrases)
+                    hit = any(mark == key or (key == "stock phrase" and mark.startswith("stock phrase:"))
+                              for mark, _ in found)
+                    if hit != (outcome == "hit"):
+                        failures += 1
+                        print(f"FAIL {pack}:{key} {outcome} {json.dumps(sentence, ensure_ascii=False)}")
+    print(f"{count} rules, {total} examples, {failures} failures")
+    return int(failures > 0)
 
 
 def github_escape(value: str, *, prop: bool = False) -> str:
@@ -810,12 +804,13 @@ def _keyword_groups(folder: Path, value: str, locale: str):
             yield Paragraph(lines[line], line + 1), labels
 
 
-def scan_groups(paragraphs: list[Paragraph], lang: str, kind: str | None, shapes: dict):
+def scan_groups(paragraphs: list[Paragraph], lang: str, kind: str | None, shapes: packs.Rules | dict,
+                field_name: str | None = None):
     """Keep labels together for text output. A ban takes precedence over a cap."""
     profile = KIND_PROFILES.get(kind, DEFAULT_PROFILE)
     for paragraph in paragraphs:
         labels = {}
-        for label, level in find(paragraph, lang, shapes, kind):
+        for label, level in find(paragraph, lang, shapes, kind, field_name):
             if label == LONG_SENTENCE and not profile["long_sentence"]:
                 continue
             if labels.get(label) != "ban":
@@ -826,11 +821,16 @@ def scan_groups(paragraphs: list[Paragraph], lang: str, kind: str | None, shapes
         yield None, {warning: "ban"}
 
 
-def file_groups(path: str, lang: str, kind: str | None, shapes: dict):
-    raw = Path(path).read_text(encoding="utf-8")
-    if kind == "store":
-        yield from store_groups(Path(path).absolute(), raw, lang)
-    yield from scan_groups(_paragraphs(raw), lang, kind, shapes)
+def file_groups(path: str, lang: str, kind: str | None, shapes: packs.Rules | dict, raw: str | None = None):
+    in_editor = raw is not None
+    if raw is None:
+        raw = Path(path).read_text(encoding="utf-8")
+    field_name = None
+    if kind == "store" and (isinstance(shapes, dict) or "store" in shapes.scoped):
+        file = Path(path).absolute()
+        field_name = file.stem
+        yield from store_groups(file, raw, lang)
+    yield from scan_groups(_paragraphs(raw, token_lines=in_editor), lang, kind, shapes, field_name)
 
 
 def scan_findings(path: str, paragraph: Paragraph | None, labels: dict):
@@ -845,7 +845,7 @@ def findings_json(findings: list[dict]) -> str:
 
 
 def scan(paths: list[str], lang: str, kind: str | None = None, *, output: str | None = None,
-         fix: bool = False, shapes: dict = SHAPES, hints: dict | None = None) -> int:
+         fix: bool = False, shapes: packs.Rules = DEFAULT_RULES, hints: dict | None = None) -> int:
     """Count marked paragraphs and document warnings. Legacy callers omit line numbers."""
     findings = []
     n = 0
@@ -1529,6 +1529,123 @@ def serve_mcp() -> None:
                 print(json.dumps(response), file=protocol, flush=True)
 
 
+def lsp_diagnostics(uri: str, text: str) -> list[dict]:
+    path = urllib.request.url2pathname(urllib.parse.urlsplit(uri).path)
+    root, config = project_config([path], include_cwd=False)
+    if skipped(path, root, config.get("skip", [])):
+        return []
+    rules, _ = load_shapes(root, config, None)
+    kind = file_kind(path)
+    groups = file_groups(path, config.get("lang", "en"), kind, rules, text)
+    if kind == "store" and path.endswith(".txt"):
+        # Field limits, keyword checks and sentence rules can mark the same paragraph.
+        by_line = {}
+        for paragraph, labels in groups:
+            line = paragraph.line if paragraph is not None else None
+            _, merged = by_line.setdefault(line, (paragraph, {}))
+            for label, level in labels.items():
+                if merged.get(label) != "ban":
+                    merged[label] = level
+        groups = by_line.values()
+    lines = text.splitlines() or [""]
+    diagnostics = []
+    for paragraph, labels in groups:
+        # Anchor document-wide notices to the first line. LSP positions count UTF-16 units.
+        line = paragraph.line - 1 if paragraph is not None else 0
+        length = len(lines[line].encode("utf-16-le")) // 2
+        diagnostics.append({
+            "range": {"start": {"line": line, "character": 0}, "end": {"line": line, "character": length}},
+            "severity": 2 if "ban" in labels.values() else 3,
+            "source": "sasake",
+            "message": "; ".join(labels),
+        })
+    return diagnostics
+
+
+def lsp_frames(stream):
+    """Read byte lengths, independently of the terminal encoding and line endings."""
+    while True:
+        headers = {}
+        while line := stream.readline():
+            if not line.strip():
+                break
+            key, _, value = line.partition(b":")
+            headers[key.lower()] = value.strip()
+        if not line:
+            return
+        size = headers.get(b"content-length", b"")
+        if not size.isdigit():
+            return
+        length = int(size)
+        body = stream.read(length)
+        if len(body) != length:
+            return
+        try:
+            yield json.loads(body)
+        except (ValueError, RecursionError):
+            yield None
+
+
+def serve_lsp() -> int:
+    protocol = sys.stdout.buffer
+    documents = {}
+    shutdown = False
+
+    def send(message):
+        data = json.dumps({"jsonrpc": "2.0", **message}, ensure_ascii=False).encode("utf-8")
+        protocol.write(f"Content-Length: {len(data)}\r\n\r\n".encode("ascii") + data)
+        protocol.flush()
+
+    with redirect_stdout(sys.stderr):
+        for request in lsp_frames(sys.stdin.buffer):
+            if request is None:
+                send(rpc_error(None, -32700, "Parse error"))
+                continue
+            if not isinstance(request, dict) or request.get("jsonrpc") != "2.0":
+                send(rpc_error(None, -32600, "Invalid Request"))
+                continue
+            method = request.get("method")
+            if "id" in request:
+                identifier = request["id"]
+                if shutdown:
+                    send(rpc_error(identifier, -32600, "Server has shut down"))
+                elif method == "initialize":
+                    send({"id": identifier, "result": {
+                        "capabilities": {"textDocumentSync": 1},
+                        "serverInfo": {"name": "sasake", "version": _telemetry_package_info()[1]},
+                    }})
+                elif method == "shutdown":
+                    shutdown = True
+                    send({"id": identifier, "result": None})
+                else:
+                    send(rpc_error(identifier, -32601, "Method not found"))
+                continue
+            if method == "exit":
+                return 0 if shutdown else 1
+            if shutdown or method not in ("textDocument/didOpen", "textDocument/didChange",
+                                           "textDocument/didSave", "textDocument/didClose"):
+                continue
+            try:
+                params = request["params"]
+                document = params["textDocument"]
+                uri = document["uri"]
+                if method == "textDocument/didOpen":
+                    documents[uri] = document["text"]
+                elif method == "textDocument/didChange":
+                    documents[uri] = params["contentChanges"][-1]["text"]
+                elif method == "textDocument/didSave":
+                    if "text" in params:
+                        documents[uri] = params["text"]
+                else:
+                    documents.pop(uri, None)
+                diagnostics = lsp_diagnostics(uri, documents[uri]) if uri in documents else []
+            except (KeyError, IndexError, TypeError, AttributeError, ValueError, OSError) as error:
+                print(f"sasake: {error}", file=sys.stderr)
+                continue
+            send({"method": "textDocument/publishDiagnostics", "params": {"uri": uri, "diagnostics": diagnostics}})
+    return 0
+
+
 def main() -> int | None:
     if len(sys.argv) >= 3 and sys.argv[1] == "--_telemetry-send":
         _telemetry_send(sys.argv[2])
@@ -1547,6 +1664,8 @@ def main() -> int | None:
     p.add_argument("--offline", action="store_true", help="wordfreq only, no network")
     p.add_argument("--volume", action="store_true", help="include paid DataForSEO volume when credentials are set")
     mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--test-rule", nargs="?", const="", metavar="PACK[:LABEL]", help="run pack examples")
+    mode.add_argument("--lsp", action="store_true", help="serve editor diagnostics over stdio")
     mode.add_argument("--mcp", action="store_true", help="serve tools over JSON-RPC on stdio")
     mode.add_argument("--suggest", nargs="+", metavar="WORD", help="list related English words by frequency")
     mode.add_argument("--scan", nargs="+", metavar="FILE", help="mark sentence shapes in these files instead")
@@ -1559,6 +1678,8 @@ def main() -> int | None:
     p.add_argument("--rules", metavar="FILE", help="add sentence patterns from a JSON list")
     p.add_argument("sets", nargs="*", help='candidate sets: "word a|word b"')
     a = p.parse_args()
+    if a.lsp:
+        return serve_lsp()
     if a.mcp:
         serve_mcp()
         return 0
@@ -1566,6 +1687,8 @@ def main() -> int | None:
         p.error("--play needs a two-letter country code")
     try:
         root, config = project_config(a.scan or a.compare or a.readability or [])
+        if a.test_rule is not None:
+            return test_rules(root, config, a.rules, a.test_rule)
         if a.lang is None:
             a.lang = config.get("lang", "en" if a.compare or a.readability or a.suggest else None)
         if not a.lang:
