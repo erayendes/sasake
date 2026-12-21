@@ -63,6 +63,24 @@ SHAPES = [
     (r"\w,\s+(?:ve|veya|yahut|ama|fakat|lakin|ya\s+da)(?=\s+\w)|\b(?:ve|veya|yahut),\s+\w",
      "comma by conjunction", "cap"),
     (r"(?<!\w)%\d+\.\d{1,2}\b(?!\.\d)", "decimal point in percent", "cap"),
+
+    # TDK spelling (yazım kılavuzu). A regex cannot parse grammar, so each rule matches only a surface form
+    # that is wrong in every reading. 'bende', 'oda', 'evde ki', bare past tense + 'mi' stay out (see TDK_GAPS).
+    # Conjunction de/da glued to a word whose locative is meaningless ('hiç' would take -te anyway).
+    (r"\b(?:ya|hem|yine|gene|daha|hiç)d[ae]\b", "de/da written attached", "ban"),
+    # A suffix after an apostrophe joins it: Ankara' da -> Ankara'da. A quoted word ('Ayarlar' da) is left alone.
+    (r"(?<![\w'‘’])\w+['’]\s+(?:[dt][ae](?:ki|n)?|y[ae]|n[ıiuü]n)\b", "suffix written apart", "ban"),
+    # Neither the locative nor the conjunction is ever a word 'te/ta': kitap ta -> kitapta or kitap da.
+    # 'ta' as an intensifier (ta ki, ta kendisi, ta baştan, ta oraya) is left alone.
+    (r"\b\w*[çfhkpsşt]\s+t[ae]\b(?!\s+(?:ki|kendi|baş|en|ora|bura|şura|uzak)|['’])", "te/ta written apart", "ban"),
+    # Conjunction ki after a verb or a fixed opener. Suffix -ki (evdeki, yarınki, benimki, şimdiki) and the
+    # one-word conjunctions (belki, sanki, halbuki, mademki, oysaki) never end in these forms.
+    (r"\b(?!(?:şimdiki|mantıki)\b)(?:\w+yor(?:um|sun|uz|sunuz|lar)?|\w+[dt][ıiuü](?:k|n[ıiuü]z|lar|ler)?"
+     r"|\w+m[ıiuü]ş(?:[ıiuü]m|s[ıiuü]n|[ıiuü]z|lar|ler)?|\w+[ae]c[ae]k(?:[ıi]m|s[ıi]n|[ıi]z|lar|ler)?"
+     r"|umarım|sanırım|demek|öyle|şöyle)ki\b", "ki written attached", "ban"),
+    # Question particle after a tense or a word that never ends in -mI as a noun form (durumu, kimi, mimari pass).
+    (r"\b(?:\w+(?:yor|[ae]c[ae]k|m[ıiuü]ş|[ae]bilir)|doğru|var|yok|tamam|hazır|emin|değil|öyle|böyle|olur|nasıl"
+     r"|mümkün)m[ıiuü](?:y[ıiuü][mz]|s[ıiuü]n(?:[ıiuü]z)?|d[ıiuü]r|lar|ler)?\b", "question particle attached", "ban"),
 ]
 
 # (regex, plain alternative or "", kind): padded openers and emphasis phrases.

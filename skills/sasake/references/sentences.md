@@ -66,6 +66,11 @@ The word check measures one word at a time. A sentence made of common words can 
 | Announced emphasis | Şunu belirtmek gerekir ki … | Ban | State the fact directly |
 | Padded transition | bu bağlamda, buna ek olarak | Cap | Keep the link only when it adds meaning |
 | Inflated emphasis | son derece, oldukça önemli | Cap | Give the measure or consequence |
+| De/da attached | yada, hemde, yinede, genede, dahada, hiçde | Ban | Write the conjunction apart: ya da, hem de, yine de |
+| Suffix written apart | Ankara' da, Drive’ dan, Ali' ye | Ban | Join the suffix to the apostrophe: Ankara'da |
+| Te/ta written apart | kitap ta, sepet te (not ta ki, ta kendisi, ta baştan) | Ban | Attach the locative (kitapta) or write the conjunction as da/de (kitap da) |
+| Ki attached | biliyorumki, dediki, gittiki, demekki, umarımki, öyleki | Ban | Write the conjunction apart: biliyorum ki; the suffix stays attached (evdeki, yarınki, benimki) |
+| Question particle attached | gelecekmi, bitiyormu, doğrumu, varmı, eminmisiniz | Ban | Write mi/mı/mu/mü apart: gelecek mi, emin misiniz |
 
 The shapes are signs, not a full list. A sentence that matches none of them can still be wrong; the steps below catch the rest.
 
@@ -98,4 +103,5 @@ Rewritten in our own words from:
 - [write-good](https://github.com/btford/write-good) (MIT): flagging passive voice, filler words and "There is/are" openings one by one
 - [proselint](https://github.com/amperser/proselint) (BSD-3-Clause): a list of wordy phrases with shorter forms
 - [humanizer](https://github.com/blader/humanizer) (MIT): chatbot leftovers, text that describes itself, and the weak-pattern rule
+- Türk Dil Kurumu, [Yazım Kılavuzu](https://yazim.tdk.gov.tr/index.html): the spelling rules for de/da, ki and mi; rows written in our own words
 - [unslop](https://github.com/theclaymethod/unslop) (idea only, no code or text taken): sentence length variation as a whole-file sign

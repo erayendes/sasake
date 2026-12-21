@@ -5,20 +5,25 @@
 """Compare candidate words by real use in one language.
 
     uv run check.py --lang tr "platform|site" "ölçülen|hesaplanan"
-    uv run check.py --lang en --store us "note taking|notes"
+    uv run check.py --lang en --store us --play us "note taking|notes"
+    uv run check.py --lang en --suggest utilize
 
-Each argument is a set of candidates separated by '|'. For every candidate it prints:
-  zipf   wordfreq frequency (0-8, +1 = about 10x more common). Broad but frozen in 2021.
-  wiki   hits in the current Wikipedia of that language (official API, always fresh).
-  sug    search autocomplete per engine: g Google, b Bing, y Yandex, a Baidu, n Naver,
-         d DuckDuckGo (fallback). Each language asks the engines its people use:
-         ru/kk/be Yandex, zh Baidu, ko Naver, tr Google+Yandex, others Google+Bing.
-  store  App Store search hints for --store <country> (store listings only).
-The winner is marked with *. When the zipf gap is under 0.3 the result is a close call (~):
-decide by meaning, then by wiki and sug.
+Separate candidates with '|'. Each row shows how often people use a word.
+  zipf   wordfreq score (0-8). One point means about 10x as common. Data ends in 2021.
+  wiki   hits on Wikipedia in that language.
+  sug    search suggestions by engine (g Google, b Bing, y Yandex, a Baidu,
+         n Naver, d DuckDuckGo). Use --engines to override the language defaults.
+  store  App Store hint count and examples for --store COUNTRY.
+  play   Google Play hint count and examples for --play COUNTRY (two letters).
+  tdk    yes if the Turkish dictionary lists the word, no if absent (--lang tr only).
 
-Network answers are cached for 30 days in ~/.cache/sasake. Any source that fails is
-shown as '-' and the rest still count; --offline uses wordfreq only.
+* marks the winner by zipf. A gap under 0.3 is a close call (~). Check the
+meaning first. The script breaks ties by wiki hits, then total sug, then the
+sum of store and play hints, then tdk yes over no. Without zipf, only wiki and sug count.
+
+--suggest WORD [WORD ...] lists related English words from Datamuse, highest
+zipf first. Answers stay in ~/.cache/sasake for 30 days. A failed source shows
+'-' and the others still count. --offline uses wordfreq only.
 
     uv run check.py --lang tr --scan Localizable.xcstrings CHANGELOG.md
 
@@ -51,7 +56,7 @@ from pathlib import Path
 
 GA4_MEASUREMENT_ID = "G-90VG46ZDBW"
 GA4_API_SECRET = "Xilr3v8wTcCsnjaKJDbG3g"
-DEFAULT_VERSION = "0.7.0"
+DEFAULT_VERSION = "0.8.0"
 _TELEMETRY_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 _TELEMETRY_MAX_PARAMS = 25
 _TELEMETRY_MAX_LEN = 100
@@ -76,17 +81,23 @@ REGION = {"en": "us", "tr": "tr", "de": "de", "fr": "fr", "es": "es", "it": "it"
 _last_call = 0.0
 
 
-def fetch(url: str, headers: dict | None = None) -> bytes | None:
-    """GET with a 30-day disk cache, a polite delay and one retry on 429/5xx."""
+def fetch(url: str, headers: dict | None = None, data: bytes | None = None) -> bytes | None:
+    """GET or POST with a 30-day disk cache, a polite delay and one retry on 429/5xx."""
     global _last_call
-    key = CACHE / hashlib.sha256((url + json.dumps(headers or {})).encode()).hexdigest()
-    if key.exists() and time.time() - key.stat().st_mtime < TTL:
-        return key.read_bytes()
+    digest = hashlib.sha256((url + json.dumps(headers or {})).encode())
+    if data is not None:
+        digest.update(b"\0" + data)
+    key = CACHE / digest.hexdigest()
+    try:
+        if time.time() - key.stat().st_mtime < TTL:
+            return key.read_bytes()
+    except OSError:
+        pass
     for attempt in range(2):
         time.sleep(max(0.0, 0.4 - (time.time() - _last_call)))
         _last_call = time.time()
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": UA, **(headers or {})})
+            req = urllib.request.Request(url, data=data, headers={"User-Agent": UA, **(headers or {})})
             with urllib.request.urlopen(req, timeout=6) as r:
                 body = r.read()
             CACHE.mkdir(parents=True, exist_ok=True)
@@ -169,6 +180,53 @@ def store_hints(term: str, storefront: int) -> list[str] | None:
         return None
 
 
+def play_hints(term: str, lang: str, country: str) -> list[str] | None:
+    params = urllib.parse.urlencode({"rpcids": "IJ4APc", "hl": lang, "gl": country})
+    url = (f"https://play.google.com/_/PlayStoreUi/data/batchexecute?{params}"
+           "&authuser&soc-app=121&soc-platform=1&soc-device=1")
+    query = json.dumps([[None, [term], [10], [2], 4]], separators=(",", ":"))
+    request = json.dumps([[["IJ4APc", query]]], separators=(",", ":"))
+    body = fetch(url, {"Content-Type": "application/x-www-form-urlencoded;charset=UTF-8"},
+                 urllib.parse.urlencode({"f.req": request}).encode())
+    if not body:
+        return None
+    try:
+        batch = json.loads(body.removeprefix(b")]}'"))
+        hints = json.loads(batch[0][2])[0][0]
+        if isinstance(hints, list) and all(isinstance(h, list) and h and isinstance(h[0], str) for h in hints):
+            return [h[0] for h in hints]
+    except (ValueError, TypeError, IndexError, KeyError):
+        pass
+    return None
+
+
+def tdk_entry(word: str) -> bool | None:
+    body = fetch("https://sozluk.gov.tr/gts?" + urllib.parse.urlencode({"ara": word}))
+    try:
+        entries = json.loads(body) if body else None
+    except ValueError:
+        return None
+    if isinstance(entries, list) and any(isinstance(e, dict) and e.get("madde") for e in entries):
+        return True
+    if isinstance(entries, dict) and entries.get("error") == "Sonuç bulunamadı":
+        return False
+    return None
+
+
+def datamuse_words(word: str, limit: int = 10) -> list[str] | None:
+    params = urllib.parse.urlencode({"ml": word, "max": limit})
+    body = fetch(f"https://api.datamuse.com/words?{params}")
+    try:
+        entries = json.loads(body) if body else None
+        if isinstance(entries, list):
+            words = [e["word"] for e in entries]
+            if all(isinstance(word, str) and word.strip() for word in words):
+                return words
+    except (ValueError, TypeError, KeyError):
+        pass
+    return None
+
+
 def zipf(term: str, lang: str) -> float | None:
     """wordfreq score, or None when the language needs the CJK tokenizers (zh, ja, ko)."""
     try:
@@ -178,15 +236,39 @@ def zipf(term: str, lang: str) -> float | None:
         return None
 
 
+def suggest(words: list[str]) -> None:
+    candidates = {}
+    for word in words:
+        matches = datamuse_words(word)
+        if matches is None:
+            print("-")
+            continue
+        for candidate in matches:
+            if candidate not in candidates:
+                candidates[candidate] = zipf(candidate, "en")
+    for candidate, score in sorted(candidates.items(), key=lambda item: item[1] or 0, reverse=True):
+        value = "-" if score is None else f"{score:.2f}"
+        print(f"{candidate}  zipf {value}")
+
+
 def pick(rows: list[dict]) -> tuple[str, bool]:
-    """Winner by zipf; inside a close call (or without zipf), by Wikipedia hits, then suggestion count."""
+    """Break close calls by wiki, sug, combined store and play counts, then TDK."""
     z = lambda r: r["zipf"] or 0.0
     ranked = sorted(rows, key=z, reverse=True)
     known = all(r["zipf"] is not None for r in rows)
-    if len(ranked) < 2 or (known and z(ranked[0]) - z(ranked[1]) >= NEAR):
+    # Zipf scores have two decimal places. A gap of exactly 0.30 is not close.
+    top = [r for r in ranked if not known or round(z(ranked[0]) - z(r), 2) < NEAR]
+    if len(top) == 1:
         return ranked[0]["term"], False
-    top = [r for r in ranked if not known or z(ranked[0]) - z(r) < NEAR]
-    best = max(top, key=lambda r: (r["wiki"] or 0, sum(map(len, (r["sug"] or {}).values()))))
+
+    def evidence(r):
+        counts = (r["wiki"] or 0, sum(map(len, (r["sug"] or {}).values())))
+        if not known:
+            return counts
+        hints = len(r.get("store") or []) + len(r.get("play") or [])
+        return (*counts, hints, r.get("tdk") is True)
+
+    best = max(top, key=evidence)
     return best["term"], True
 
 
@@ -1005,6 +1087,8 @@ def _telemetry_build_payload(
     if name == "check_run":
         common["compare"] = "false"
         common["readability"] = "false"
+        common["play"] = "false"
+        common["suggest"] = "false"
         if params and params.get("scan") == "true":
             common.update(_SCAN_DEFAULTS)
     merged = _telemetry_sanitize_params({**common, **(params or {})})
@@ -1151,11 +1235,13 @@ def main() -> int | None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--lang", help="ISO 639-1 language code: tr, en, de, ...")
     p.add_argument("--store", metavar="COUNTRY", help="also check App Store search hints, e.g. us, tr, de")
+    p.add_argument("--play", metavar="COUNTRY", help="also check Google Play search hints, e.g. us, tr, de")
     p.add_argument("--storefront", type=int, help="App Store storefront id for a country not in the list")
     p.add_argument("--region", help="search region for autocomplete (default: the language's main country)")
     p.add_argument("--engines", help="comma list overriding the language's engines: google,bing,yandex,baidu,naver,duckduckgo")
     p.add_argument("--offline", action="store_true", help="wordfreq only, no network")
     mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--suggest", nargs="+", metavar="WORD", help="list related English words by frequency")
     mode.add_argument("--scan", nargs="+", metavar="FILE", help="mark sentence shapes in these files instead")
     mode.add_argument("--compare", nargs=2, metavar=("OLD", "NEW"), help="check a rewrite against the original file")
     mode.add_argument("--readability", nargs="+", metavar="FILE", help="score one file or compare OLD NEW (en, tr)")
@@ -1166,12 +1252,23 @@ def main() -> int | None:
     p.add_argument("--rules", metavar="FILE", help="add sentence patterns from a JSON list")
     p.add_argument("sets", nargs="*", help='candidate sets: "word a|word b"')
     a = p.parse_args()
+    if a.play is not None and not re.fullmatch(r"[a-zA-Z]{2}", a.play):
+        p.error("--play needs a two-letter country code")
     try:
         root, config = project_config(a.scan or a.compare or a.readability or [])
         if a.lang is None:
-            a.lang = config.get("lang", "en" if a.compare or a.readability else None)
+            a.lang = config.get("lang", "en" if a.compare or a.readability or a.suggest else None)
         if not a.lang:
             p.error("provide --lang or set lang in .sasake.json")
+        if a.suggest:
+            if a.lang != "en" or a.sets or a.kind or a.strict or a.fix or a.rules or a.format != "text":
+                p.error("use --suggest WORD [WORD ...] with --lang en")
+            if a.offline:
+                print("-")
+                return 0
+            _telemetry_track("check_run", {"lang": "en", "store": "false", "scan": "false", "suggest": "true"})
+            suggest(a.suggest)
+            return 0
         if a.readability:
             if len(a.readability) > 2 or a.sets or a.kind or a.strict or a.fix or a.rules or a.format != "text":
                 p.error("use --readability FILE [NEW] [--lang en|tr]")
@@ -1198,13 +1295,14 @@ def main() -> int | None:
                      "rules": str(a.rules is not None or "rules" in config).lower()}
             params = {"lang": _telemetry_lang(a.lang), "store": "false", "scan": "true", "kind": a.kind or "auto"}
             params.update({key: value for key, value in flags.items() if value != _SCAN_DEFAULTS[key]})
-            _telemetry_track("check_run", params)
+            if not a.offline:
+                _telemetry_track("check_run", params)
             count = scan(paths, a.lang, a.kind, output=a.format, fix=a.fix, shapes=shapes, hints=hints)
             return 1 if a.strict and count else 0
     except (OSError, ValueError) as error:
         p.error(str(error))
     if not a.sets:
-        p.error("give candidate sets, --scan FILE, --compare OLD NEW or --readability FILE")
+        p.error("give candidate sets, --suggest WORD, --scan FILE, --compare OLD NEW or --readability FILE")
     sf = a.storefront or (STOREFRONTS.get(a.store.lower()) if a.store else None)
     if a.store and not sf:
         p.error(f"unknown store country {a.store!r}; pass --storefront <id>")
@@ -1214,7 +1312,8 @@ def main() -> int | None:
     if unknown := [e for e in engines if e not in ENGINES]:
         p.error(f"unknown engine(s): {', '.join(unknown)}")
     if not a.offline:  # --offline promises no network at all
-        _telemetry_track("check_run", {"lang": _telemetry_lang(a.lang), "store": "true" if sf else "false", "scan": "false"})
+        _telemetry_track("check_run", {"lang": _telemetry_lang(a.lang), "store": "true" if sf else "false",
+                                       "play": "true" if a.play else "false", "scan": "false"})
     for s in a.sets:
         rows = []
         for term in (t.strip() for t in s.split("|") if t.strip()):
@@ -1225,6 +1324,8 @@ def main() -> int | None:
                 "wiki": None if a.offline else wiki_hits(term, a.lang),
                 "sug": sug or None,
                 "store": store_hints(term, sf) if sf and not a.offline else None,
+                "play": play_hints(term, a.lang, a.play.lower()) if a.play and not a.offline else None,
+                "tdk": tdk_entry(term) if a.lang == "tr" and not a.offline else None,
             })
         win, near = pick(rows)
         for r in rows:
@@ -1233,11 +1334,18 @@ def main() -> int | None:
             sug = "-" if r["sug"] is None else " ".join(f"{SHORT[e]}{len(v)}" for e, v in r["sug"].items())
             zf = "   -" if r["zipf"] is None else f"{r['zipf']:4.2f}"
             line = f"{mark} {r['term']:<28} zipf {zf}  wiki {wiki:>7}  sug {sug:<7}"
-            if sf:
-                line += f"  store {'-' if r['store'] is None else len(r['store'])}"
-            examples = r["store"] if sf and r["store"] else next((v for v in (r["sug"] or {}).values() if v), None)
-            if examples:
-                line += "  e.g. " + ", ".join(examples[:3])
+            if a.lang == "tr":
+                line += "  tdk " + {True: "yes", False: "no", None: "-"}[r["tdk"]]
+            for source, enabled in (("store", sf), ("play", a.play)):
+                if enabled:
+                    hints = r[source]
+                    line += f"  {source} {'-' if hints is None else len(hints)}"
+                    if hints:
+                        line += "  e.g. " + ", ".join(hints[:3])
+            if not r["store"] and not r["play"]:
+                examples = next((v for v in (r["sug"] or {}).values() if v), None)
+                if examples:
+                    line += "  e.g. " + ", ".join(examples[:3])
             print(line)
         if near:
             print("  ~ close call: decide by meaning first")

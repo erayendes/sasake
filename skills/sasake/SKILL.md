@@ -30,7 +30,10 @@ Check **only the languages written or changed in this task.** A Turkish text run
    - `wiki`: hits in today's Wikipedia of that language. Use it for new terms that zipf scores 0.
    - `sug`: search autocomplete from the engines that language uses (Google and Bing by default; Yandex for Russian, Turkish and nearby; Baidu for Chinese; Naver for Korean; DuckDuckGo as fallback). Shows what people type now.
    - `store`: App Store search hints in that country.
-   - `*` winner, `~` close call (zipf gap < 0.3): decide by meaning, then by wiki and sug.
+   - `play`: Google Play search hints, with `--play <country>`. Use it for Android store text.
+   - `tdk`: whether the TDK dictionary lists the word (Turkish only).
+   - `--suggest <word>` (English) lists related words from Datamuse by frequency, when you need alternatives to compare.
+   - `*` winner, `~` close call (zipf gap < 0.3): decide by meaning, then by wiki, sug, store and play hints, then tdk.
    - A source that fails shows `-`; the others still count. Answers are cached for 30 days.
    - Do not swap a technical or product term ("Face ID", "widget") when the swap changes the meaning.
    - **The site's own search queries outrank every source above.** If the [mowteng](https://mowteng.app) MCP is connected, pull them for each candidate before deciding: `gsc_search_analytics` (Google), `bing_search_stats` (Bing), `yandex_search_queries` (Yandex), filtered to queries that contain the word; more impressions wins. The same goes for App Store Connect search terms or any other real query data the project has.

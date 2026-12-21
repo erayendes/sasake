@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.0
+
+- `--play <country>` adds Google Play search hints and examples alongside the App Store hints from `--store`.
+- With `--lang tr`, the `tdk` column shows whether the word appears in TDK's Turkish dictionary.
+- `--suggest WORD` lists related English words from Datamuse, most common first.
+- For close calls, the new order is `wiki`, `sug`, the combined App Store and Google Play hints, then `tdk`.
+- The Turkish scan flags five TDK spelling errors. In three of them (yada, biliyorumki, gelecekmi), a separate word is joined to the word before it. In the other two (Ankara' da, kitap ta), a space splits a suffix from its word. Words with the suffix attached, such as evdeki, yarınki and Ankara'da, get no flag.
+- `examples-tr.md` has a new "Yazım" section with before and after pairs.
+
 ## 0.7.0
 
 - `--readability` scores English text with Flesch Reading Ease and Turkish text with Ateşman. With two files it shows the change, such as `Readability (tr): 48 → 61`.

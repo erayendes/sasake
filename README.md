@@ -30,10 +30,18 @@ For each word it shows:
 | `wiki` | Wikipedia API of that language | Today's written use. Catches new words that `zipf` scores 0. |
 | `sug` | Autocomplete from the search engines that language uses | What people type into search now. |
 | `store` | App Store search hints, with `--store <country>` | What people type into the App Store. |
+| `play` | Google Play search hints, with `--play <country>` | What people type into Google Play. |
+| `tdk` | TDK's Turkish dictionary, with `--lang tr` | Whether the dictionary lists the word (`yes`, `no` or `-`). |
 
 Engines by language: Google and Bing by default, Yandex for Russian, Kazakh, Belarusian and Turkish, Baidu for Chinese, Naver for Korean, DuckDuckGo when the others fail. `--engines` overrides the list.
 
-`*` marks the winner. `~` marks a close call: then the meaning decides. A source that fails shows `-` and the others still count. Answers are cached for 30 days in `~/.cache/sasake`.
+`*` marks the winner. `~` marks a close call, where the meaning decides. If the meaning is the same, the sources break the tie in this order: `wiki`, `sug`, the combined App Store and Google Play hints, then `tdk`. If a source fails, its column shows `-` and the others still count. Answers are cached for 30 days in `~/.cache/sasake`.
+
+`--suggest WORD` lists related English words from [Datamuse](https://www.datamuse.com/api/), most common first, when you need candidates to compare:
+
+```bash
+uv run check.py --lang en --suggest utilize
+```
 
 The commit then includes the evidence:
 
@@ -174,6 +182,9 @@ Put a `.sasake.json` file in the root of your repository. All keys are optional.
 
 - wordfreq stopped updating in 2024 and its data ends in 2021. `wiki` and `sug` cover what is new.
 - The Google and DuckDuckGo autocomplete endpoints and the App Store search hints are public but not official APIs. They can change or rate-limit; sasake waits between calls, retries once, caches, and goes on without a source that fails.
+- Google Play search hints come from an unofficial endpoint that can change or rate-limit requests.
+- The TDK lookup depends on the TDK website. When it fails, `tdk` shows `-`.
+- Google Trends answers automated requests with HTTP 429, and Copilot has no public autocomplete, so sasake uses neither.
 - Your own search data beats every source here; the skill tells the agent to use it first (see mowteng above).
 - `--scan` has its own pattern lists for English and Turkish only. Other languages get the dash, question and long-sentence checks.
 - Chinese, Japanese and Korean `zipf` needs extra tokenizers: `uv run --with "wordfreq[cjk]" check.py ...`. Without them `wiki` and `sug` decide.

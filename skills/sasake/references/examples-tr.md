@@ -353,6 +353,18 @@ Also from Strunk: say what is, not what is not. Turkish piles up negatives easil
 | Deneme süresi bitmeden ücret alınmaz. | Ücret, deneme süresi bittiğinde [tarih] tarihinde alınır. | Say when the charge happens. |
 | Bu alan boş bırakılamaz. | Adınızı girin. | Say what to enter. |
 
+## 12. Yazım
+
+TDK spelling of the small words that join or split. `check.py --scan` marks only the forms that are wrong in every reading; "bende", "oda" and "evde ki" need a person to read the sentence.
+
+| Yapay | Doğal | Neden |
+|---|---|---|
+| Fotoğraf yada video ekleyin. Hemde ücretsiz. | Fotoğraf ya da video ekleyin. Üstelik ücretsiz. | The conjunction "de/da" is a separate word; "hem de" can usually go. |
+| Biliyorumki süre doldu. | Süre doldu. | Conjunction "ki" is separate ("biliyorum ki"); here the opener can go too. |
+| Evde ki yazıcıyı seçin. | Evdeki yazıcıyı seçin. | Suffix "-ki" stays attached: evdeki, yarınki, benimki. |
+| Silmek istediğinize eminmisiniz? | Silinsin mi? | The question particle "mi" is a separate word; the short form also drops "istediğinize emin". |
+| Toplantı Ankara' da. Kitap ta var. | Toplantı Ankara'da. Kitap da var. | A suffix after an apostrophe joins it; "ta/te" is never a word of its own: write "-ta" attached or the conjunction "da". |
+
 ## Sources
 
 Rewritten in our own words from:
