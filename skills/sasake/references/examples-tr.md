@@ -329,11 +329,36 @@ These look like a pattern above but are right. Leave them.
 | Anlayışınız için teşekkür ederiz. | Formal formula | Natural in an outage or apology notice. |
 | Gizlilik Politikası | Title Case | The name of a document. |
 
+## 10. Omit needless words
+
+From Strunk's *Elements of Style*: a sentence should have no word it does not need. In Turkish the extra words are often nouns built from verbs, "olan" and "-mektedir".
+
+| Yapay | Doğal | Neden |
+|---|---|---|
+| Dosyanın dışa aktarılamamasının nedeni, dosyanın açık olmasıdır. | Dosya açık olduğu için dışa aktarılamadı. | "nedeni … -dır" is "için". |
+| Şu an itibarıyla bu özellik yalnızca Pro plandaki kullanıcılar tarafından kullanılabilmektedir. | Bu özellik şimdilik yalnızca Pro planda var. | "Şu an itibarıyla" is "şimdilik"; "kullanıcılar tarafından" adds nothing. |
+| Her bir yedek tek tek hatalara karşı kontrol edilir. | Her yedek hata denetiminden geçer. | "Her bir" and "tek tek" say the same thing. |
+| Uygulama, PDF formatında olan dosyaları açabilme özelliğine sahiptir. | Uygulama PDF dosyalarını açar. | "özelliğine sahiptir" hides the verb; "formatında olan" is the noun. |
+| Değişikliklerinizi kaydetmek için Kaydet düğmesine dokunmanız yeterlidir. | Kaydet'e dokunun. | The button name already says what it does. |
+
+## 11. Put statements in positive form
+
+Also from Strunk: say what is, not what is not. Turkish piles up negatives easily ("değil", "-mAz", "olmadan"); the reader then has to undo each one. Warnings the reader needs stay negative ("Bu işlem geri alınamaz").
+
+| Yapay | Doğal | Neden |
+|---|---|---|
+| Uygulamayı kapatmadan önce kaydetmeyi unutmayın. | Uygulamayı kapatmadan önce kaydedin. | The instruction, without "unutmayın". |
+| Fotoğraf pek net değil. | Fotoğraf bulanık. | One word for what it is. |
+| Eşitlemenin birkaç dakika sürmesi alışılmadık bir durum değildir. | Eşitleme çoğu zaman birkaç dakika sürer. | "alışılmadık değil" is "çoğu zaman". |
+| Deneme süresi bitmeden ücret alınmaz. | Ücret, deneme süresi bittiğinde [tarih] tarihinde alınır. | Say when the charge happens. |
+| Bu alan boş bırakılamaz. | Adınızı girin. | Say what to enter. |
+
 ## Sources
 
 Rewritten in our own words from:
 - [turkish-native](https://github.com/oguzhankayan/turkish-native) (MIT): sentence architecture, verb and lexical fit, product UI localization, marketing copy, register.
 - [turkish-anti-ai-skill](https://github.com/yucezerey/turkish-anti-ai-skill) (MIT): AI Türkçesi sözlüğü, sentaks ve morfoloji, register examples, TDK punctuation.
 - [ai-34-languages](https://github.com/fsu-langcomp/ai-34-languages) (MIT-0/CC0): the measured `×N` ratios in section 1.
+- Sections 10 and 11: William Strunk Jr., *The Elements of Style* (1918, public domain), rules 13 and 11, and the idea of the `writing-clearly-and-concisely` skill; the examples are our own.
 
 Rows marked "Real case" were found and fixed in a shipped app.

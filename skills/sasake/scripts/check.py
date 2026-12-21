@@ -46,7 +46,7 @@ from pathlib import Path
 
 GA4_MEASUREMENT_ID = "G-90VG46ZDBW"
 GA4_API_SECRET = "Xilr3v8wTcCsnjaKJDbG3g"
-DEFAULT_VERSION = "0.5.0"
+DEFAULT_VERSION = "0.6.0"
 _TELEMETRY_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 _TELEMETRY_MAX_PARAMS = 25
 _TELEMETRY_MAX_LEN = 100
@@ -201,7 +201,42 @@ SHAPES = {
 # Stock phrases: (regex, plain alternative or "", kind). Matched case-insensitively.
 PHRASES = {"en": patterns_en.PHRASES, "tr": patterns_tr.PHRASES}
 LONG_SENTENCE = "long sentence, many commas"
-KINDS = ("readme", "changelog", "store", "ui", "docs")
+DEFAULT_PROFILE = dict(max_words=20, rhythm=True, density=True, long_sentence=True)
+KIND_PROFILES = {
+    "readme": DEFAULT_PROFILE.copy(),
+    "changelog": DEFAULT_PROFILE.copy(),
+    "store": dict(DEFAULT_PROFILE, rhythm=False),
+    "ui": dict(DEFAULT_PROFILE, rhythm=False, long_sentence=False),
+    "docs": DEFAULT_PROFILE.copy(),
+    "commit": DEFAULT_PROFILE.copy(),
+}
+KINDS = tuple(KIND_PROFILES)
+
+# Match the entire label, either on its own or inside a Markdown link.
+_LINK_LABEL = (r"(?:click\s+here|here|read\s+more|learn\s+more|buraya\s+tıklayın|tıklayın|"
+               r"devamını\s+okuyun|daha\s+fazla\s+bilgi)[.!?…]*")
+_LINK = re.compile(rf"^{_LINK_LABEL}$|(?<!!)\[\s*{_LINK_LABEL}\s*\]\([^)]*\)", re.I)
+_ERROR = re.compile(r"(?:error|an\s+error\s+occurred|hata|bir\s+hata\s+oluştu)[.!?…:]*", re.I)
+
+
+def _all_caps(text: str) -> bool:
+    return text.isupper() and sum(any(c.isalpha() for c in word) for word in text.split()) > 3
+
+
+_LINK_SHAPE = (_LINK.search, "meaningless link text", "ban")
+KIND_SHAPES = {
+    "readme": [_LINK_SHAPE],
+    "docs": [_LINK_SHAPE],
+    "ui": [_LINK_SHAPE, (_ERROR.fullmatch, "error without cause", "ban"), (_all_caps, "all caps", "cap")],
+}
+
+# App Store Connect Help: App information / Platform version information.
+# Play Console Help: Create and set up your app / Prepare and roll out a release.
+STORE_LIMITS = {
+    "apple": {"name": 30, "subtitle": 30, "keywords": 100, "promotional_text": 170,
+              "description": 4000, "release_notes": 4000},
+    "google": {"title": 30, "short_description": 80, "full_description": 4000, "release_notes": 500},
+}
 TR_DENSITY_LIMIT = 0.30
 RHYTHM_CV_LIMIT = 0.30
 LIST_ITEM = re.compile(r"^(?:[-*+]|\d+[.)])\s+")
@@ -216,6 +251,8 @@ def file_kind(path: str) -> str | None:
         return "store"
     if re.search(r"/readme[^/]*$", name):
         return "readme"
+    if name.endswith("/commit_editmsg"):
+        return "commit"
     if re.search(r"/(changelog|changes|history|news)(\.[a-z]+)?$|/release[-_ ]?notes?[^/]*$|whats[-_ ]?new", name):
         return "changelog"
     if re.search(r"/docs/.+\.mdx?$", name):
@@ -261,7 +298,10 @@ JSON_STRING = re.compile(r'("(?:[^"\\]|\\.)*")(\s*:)?')
 
 def texts(path: str) -> list[Paragraph]:
     """Read paragraphs or JSON string values with their first source lines."""
-    raw = Path(path).read_text(encoding="utf-8")
+    return _paragraphs(Path(path).read_text(encoding="utf-8"))
+
+
+def _paragraphs(raw: str) -> list[Paragraph]:
     out = []
     try:
         json.loads(raw)
@@ -378,14 +418,18 @@ def _mask(text: str, *, code: str = "code", quotation: str = '"".') -> str:
     return re.sub(r'"[^"]*"|“[^”]*”|«[^»]*»|„[^“”]*[“”]', quotation, text)
 
 
-def find(text: str, lang: str, shapes: dict = SHAPES) -> list[tuple[str, str]]:
+def find(text: str, lang: str, shapes: dict = SHAPES, kind: str | None = None) -> list[tuple[str, str]]:
     """Every shape and stock phrase in one text as (label, kind), before any paragraph rule."""
+    profile = KIND_PROFILES.get(kind, DEFAULT_PROFILE)
     text = _mask(text)
-    found = [(label, kind) for rx, label, kind in shapes["any"] + shapes.get(lang, []) if re.search(rx, text, re.I)]
-    for rx, plain, kind in PHRASES.get(lang, []):
+    found = [(label, level) for rx, label, level in shapes["any"] + shapes.get(lang, []) if re.search(rx, text, re.I)]
+    found.extend((label, level) for match, label, level in KIND_SHAPES.get(kind, ()) if match(text.strip()))
+    for rx, plain, level in PHRASES.get(lang, []):
         if m := re.search(rx, text, re.I):
-            found.append((f"stock phrase: {m.group(0).lower()}" + (f" (try: {plain})" if plain else ""), kind))
-    if any(len(s.split()) > 20 and s.count(",") > 2 for s in re.split(r"(?<=[.!?])\s+", text)):
+            found.append((f"stock phrase: {m.group(0).lower()}" + (f" (try: {plain})" if plain else ""), level))
+    if profile["long_sentence"] and any(
+        len(s.split()) > profile["max_words"] and s.count(",") > 2 for s in re.split(r"(?<=[.!?])\s+", text)
+    ):
         found.append((LONG_SENTENCE, "ban"))
     return found
 
@@ -396,8 +440,9 @@ def marks(text: str, lang: str) -> list[str]:
 
 def doc_marks(paragraphs: list[str], lang: str, kind: str | None) -> list[str]:
     """Check sentence endings and length variation across a file."""
-    check_rhythm = kind not in ("ui", "store")
-    if not check_rhythm and lang != "tr":
+    profile = KIND_PROFILES.get(kind, DEFAULT_PROFILE)
+    check_density = profile["density"] and lang == "tr"
+    if not profile["rhythm"] and not check_density:
         return []
     lengths, formal = [], 0
     for paragraph in paragraphs:
@@ -410,14 +455,14 @@ def doc_marks(paragraphs: list[str], lang: str, kind: str | None) -> list[str]:
             if not words:
                 continue
             lengths.append(words)
-            if lang == "tr" and re.search(r"\w(?:makta(?:dır)?|mekte(?:dir)?)$", sentence, re.I):
+            if check_density and re.search(r"\w(?:makta(?:dır)?|mekte(?:dir)?)$", sentence, re.I):
                 formal += 1
     warnings = []
-    if lang == "tr" and len(lengths) >= 5:
+    if check_density and len(lengths) >= 5:
         share = formal / len(lengths)
         if share > TR_DENSITY_LIMIT:
             warnings.append(f"-mAktAdIr endings in {share:.0%} of sentences")
-    if check_rhythm and len(lengths) >= 6:
+    if profile["rhythm"] and len(lengths) >= 6:
         cv = statistics.stdev(lengths) / statistics.mean(lengths)
         if cv < RHYTHM_CV_LIMIT:
             warnings.append(f"same rhythm (sentence length CV {cv:.2f})")
@@ -480,7 +525,7 @@ def skipped(path: str, root: Path, globs: list[str]) -> bool:
 
 def load_shapes(root: Path, config: dict, rules_file: str | None) -> tuple[dict, dict]:
     shapes = {lang: list(entries) for lang, entries in SHAPES.items()}
-    hints = {("any", LONG_SENTENCE): "Try splitting sentences over 20 words with three or more commas."}
+    hints = {}
     sources = []
     if "rules" in config:
         rules = config["rules"]
@@ -520,12 +565,75 @@ def github_escape(value: str, *, prop: bool = False) -> str:
     return value.replace(":", "%3A").replace(",", "%2C") if prop else value
 
 
+def store_groups(path: Path, raw: str, lang: str):
+    """Check the original field, including internal line breaks and keyword separators."""
+    if path.suffix != ".txt":
+        return
+    folder = path.parent
+    field = path.stem
+    if folder.name == "changelogs":
+        platform, field = "google", "release_notes"
+    elif folder.parent.name == "android":
+        if field == "release_notes":  # Google uses changelogs/<version>.txt instead.
+            return
+        platform = "google"
+    elif folder.parent.name == "metadata" or field in STORE_LIMITS["apple"]:
+        platform = "apple"
+    else:
+        platform = "google"  # --kind store on a standalone file
+    limit = STORE_LIMITS[platform].get(field)
+    if limit is None:
+        return
+
+    value = raw.removesuffix("\n")
+    units = value.encode("utf-8") if field == "keywords" else value
+    if len(units) > limit:
+        # Point at the first line that crosses the limit.
+        line = units[:limit].count(b"\n" if field == "keywords" else "\n")
+        yield Paragraph(value.split("\n")[line], line + 1), {f"over limit: {field} {len(units)}/{limit}": "ban"}
+    if field == "keywords":
+        locale = folder.name if folder.parent.name == "metadata" else lang
+        yield from _keyword_groups(folder, value, locale)
+
+
+def _keyword_groups(folder: Path, value: str, locale: str):
+    """Compare comma-separated keywords only to the name and subtitle in this locale."""
+    turkish = re.split("[-_]", locale.lower())[0] == "tr"
+
+    def fold(text: str) -> str:
+        if turkish:
+            text = text.replace("İ", "i").replace("I", "ı")
+        return text.casefold()
+
+    indexed = set()
+    for name in ("name.txt", "subtitle.txt"):
+        sibling = folder / name
+        if sibling.is_file():
+            indexed.update(re.findall(r"\w+", fold(sibling.read_text(encoding="utf-8"))))
+    seen = set()
+    lines = value.split("\n")
+    for match in re.finditer(r"[^,\s][^,]*", value):
+        keyword = fold(match[0].strip())
+        labels = {}
+        if keyword in seen:
+            labels[f"repeated keyword: {keyword}"] = "ban"
+        seen.add(keyword)
+        for word in re.findall(r"\w+", keyword):
+            if word in indexed:
+                labels[f"keyword already in name or subtitle: {word}"] = "cap"
+                indexed.remove(word)  # One notice per indexed word, even if repeated.
+        if labels:
+            line = value.count("\n", 0, match.start())
+            yield Paragraph(lines[line], line + 1), labels
+
+
 def scan_groups(paragraphs: list[Paragraph], lang: str, kind: str | None, shapes: dict):
     """Keep labels together for text output. A ban takes precedence over a cap."""
+    profile = KIND_PROFILES.get(kind, DEFAULT_PROFILE)
     for paragraph in paragraphs:
         labels = {}
-        for label, level in find(paragraph, lang, shapes):
-            if kind == "ui" and label == LONG_SENTENCE:
+        for label, level in find(paragraph, lang, shapes, kind):
+            if label == LONG_SENTENCE and not profile["long_sentence"]:
                 continue
             if labels.get(label) != "ban":
                 labels[label] = level
@@ -533,6 +641,13 @@ def scan_groups(paragraphs: list[Paragraph], lang: str, kind: str | None, shapes
             yield paragraph, labels
     for warning in doc_marks(paragraphs, lang, kind):
         yield None, {warning: "ban"}
+
+
+def file_groups(path: str, lang: str, kind: str | None, shapes: dict):
+    raw = Path(path).read_text(encoding="utf-8")
+    if kind == "store":
+        yield from store_groups(Path(path).absolute(), raw, lang)
+    yield from scan_groups(_paragraphs(raw), lang, kind, shapes)
 
 
 def scan(paths: list[str], lang: str, kind: str | None = None, *, output: str | None = None,
@@ -544,16 +659,21 @@ def scan(paths: list[str], lang: str, kind: str | None = None, *, output: str | 
         if fix:
             fix_file(path)
         suggestions = {}
-        for paragraph, labels in scan_groups(texts(path), lang, kind or file_kind(path), shapes):
+        current_kind = kind or file_kind(path)
+        for paragraph, labels in file_groups(path, lang, current_kind, shapes):
             n += 1
             line = paragraph.line if paragraph is not None else None
             if output in (None, "text"):
                 location = f"{path}:{line}" if output and line else path
                 excerpt = f": {paragraph[:120]}" if paragraph is not None else ""
                 print(f"{location}: {', '.join(labels)}{excerpt}")
-                if hints:
+                if hints is not None:
                     for label in labels:
-                        if hint := hints.get((lang, label)) or hints.get(("any", label)):
+                        hint = hints.get((lang, label)) or hints.get(("any", label))
+                        if not hint and label == LONG_SENTENCE:
+                            limit = KIND_PROFILES.get(current_kind, DEFAULT_PROFILE)["max_words"]
+                            hint = f"Try splitting sentences over {limit} words with three or more commas."
+                        if hint:
                             suggestions[label] = hint
             else:
                 for label, level in labels.items():

@@ -69,6 +69,19 @@ The word check measures one word at a time. A sentence made of common words can 
 
 The shapes are signs, not a full list. A sentence that matches none of them can still be wrong; the steps below catch the rest.
 
+## Text types
+
+`--kind` (or the file path) picks a profile. The numbers are starting values; the tests tune them.
+
+| Kind | Max words per sentence | Checks |
+|---|---:|---|
+| readme | 20 | Rhythm, density, long sentences |
+| changelog | 20 | Rhythm, density, long sentences |
+| store | 20 | Density, long sentences, field limits and repeated keywords |
+| ui | 20 | Density, link text, errors without a cause, long all-caps strings |
+| docs | 20 | Rhythm, density, long sentences |
+| commit | 20 | Rhythm, density, long sentences |
+
 ## Check
 
 1. `check.py --lang <code> --scan <file>...` marks what a script can see: most English and Turkish shapes above, stock phrases with a shorter form, dashes, a short question answered in the same text, a sentence over 20 words with more than two commas, and two whole-file signs (same sentence length, too many -mektedir endings). A Cap shape counts only when a second mark is in the same paragraph. It only warns.

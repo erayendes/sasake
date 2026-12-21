@@ -11,6 +11,7 @@ description: Simple words, with evidence, for every text end users read, in ever
 ## Scope
 
 Any text an end user reads: UI strings, changelogs, What's New, store descriptions and metadata, READMEs, docs/, web pages, notifications, emails, error and permission messages.
+Each text type has its own job and its own limits: buttons, errors, empty states, form labels and hints, notifications and onboarding in the UI; name, subtitle, keywords and descriptions in the stores; READMEs, changelogs and docs in the repository.
 Out of scope: code, code comments, internal notes.
 
 Check **only the languages written or changed in this task.** A Turkish text runs `--lang tr` and nothing else; other localizations stay untouched unless they change too.
@@ -34,6 +35,9 @@ Check **only the languages written or changed in this task.** A Turkish text run
    - Do not swap a technical or product term ("Face ID", "widget") when the swap changes the meaning.
    - **The site's own search queries outrank every source above.** If the [mowteng](https://mowteng.app) MCP is connected, pull them for each candidate before deciding: `gsc_search_analytics` (Google), `bing_search_stats` (Bing), `yandex_search_queries` (Yandex), filtered to queries that contain the word; more impressions wins. The same goes for App Store Connect search terms or any other real query data the project has.
 4. **Write.** Use the winners. Write each sentence again from its meaning: first say its point in one plain sentence, as you would say it out loud, then write that. Swapping a word for a synonym keeps the sentence's shape, and readers notice the shape. One idea per sentence. Active, direct verbs instead of indirect phrases ("allows you to" → "you can").
+   - **UI text:** follow [references/ui-copy.md](references/ui-copy.md). It has a pattern and a template for buttons, errors, empty states, forms, notifications and onboarding, and the accessibility rules.
+   - **Store fields:** follow [references/store.md](references/store.md). It gives each App Store and Google Play field its job and its limit.
+   - **Optional, voice:** only when the user asks for it, write in their own voice with [references/voice.md](references/voice.md). The voice sets style only; facts come from the draft. Without a voice profile, skip this.
 5. **Check that the rewrite keeps the meaning.** When you rewrite text that already exists, save the old and the new version to two files and compare them:
    ```bash
    uv run -q <this skill's folder>/scripts/check.py --compare <old file> <new file> --lang <code>
@@ -43,7 +47,7 @@ Check **only the languages written or changed in this task.** A Turkish text run
    ```bash
    uv run -q <this skill's folder>/scripts/check.py --lang <code> --scan <file>...
    ```
-   The scan only warns. Rewrite each flagged sentence, or leave it as is if it reads well. The scan uses the file path to find the text type; pass `--kind readme|changelog|store|ui|docs` if the path does not show it. A weak pattern counts only if the scan flags another match in the same paragraph. At the end of its output, the scan may also warn about the whole file: every sentence about the same length, or too many -mektedir endings. Before writing, read the matching sections of [references/examples-tr.md](references/examples-tr.md) or [references/examples-en.md](references/examples-en.md). They show machine-like and natural examples of words and sentences side by side.
+   The scan only warns. Rewrite each flagged sentence, or leave it as is if it reads well. The scan uses the file path to find the text type; pass `--kind readme|changelog|store|ui|docs` if the path does not show it. `--kind store` also checks each store field against its limit and marks words repeated between name, subtitle and keywords, and `--kind ui` skips the length and rhythm checks that do not fit short strings. A weak pattern counts only if the scan flags another match in the same paragraph. At the end of its output, the scan may also warn about the whole file: every sentence about the same length, or too many -mektedir endings. Before writing, read the matching sections of [references/examples-tr.md](references/examples-tr.md) or [references/examples-en.md](references/examples-en.md). They show machine-like and natural examples of words and sentences side by side.
 7. **Cold read.** Give the final text to a reader that never saw the draft, ideally another model family. It returns each finding with a severity (critical, major, minor) and a rewrite, then a score out of 50 on five axes. Sort each finding into "real problem" or "reader's taste" before you apply it; write the rejected ones with their reason. Run another round with a new reader while a critical finding is left or the score is under 35/50, three rounds at most. [references/cold-read.md](references/cold-read.md) has who reads, the exact prompt and the rules for each round. This is the step that catches what no list knows.
 8. **Each language on its own.** Never translate and stop: after translating, run steps 1-7 again in the target language. Follow the project's own style rules (formal/informal address etc.).
 9. **Put the evidence in the commit body:**

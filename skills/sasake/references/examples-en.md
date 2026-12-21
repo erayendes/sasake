@@ -422,6 +422,30 @@ These look like a pattern above but are what a native writer would put there.
 | Changelog formula | Small fixes. (a release with only small fixes) | True and short; there is nothing more to name |
 | Vague link text | Learn more | Standard link after a short explanation |
 
+## 10. Omit needless words
+
+From Strunk's *Elements of Style*: a sentence should have no word it does not need. Cut a word when the sentence says the same thing without it.
+
+| Machine-like | Natural | Why |
+|---|---|---|
+| The reason why the export failed is that the file is open. | The export failed because the file is open. | "The reason why … is that" is "because" |
+| At this point in time, this feature is only available to users on the Pro plan. | For now, this feature is on the Pro plan only. | "At this point in time" is "now"; "users on" adds nothing |
+| Each and every backup is checked for errors. | Every backup is checked for errors. | "Each and every" says "every" twice |
+| The app has the ability to open files that are in the PDF format. | The app opens PDF files. | "Has the ability to" is the verb; "that are in the … format" is the noun |
+| Tap the button that says Save in order to save your changes. | Tap Save. | The button name and the result are already clear |
+
+## 11. Put statements in positive form
+
+Also from Strunk: say what is, not what is not. A negative sentence makes the reader work out the positive one. Warnings the reader needs stay negative ("You can't undo this", section 9).
+
+| Machine-like | Natural | Why |
+|---|---|---|
+| Don't forget to save before you close the app. | Save before you close the app. | The instruction, without the double step |
+| The photo is not very sharp. | The photo is blurry. | One word for what it is |
+| It is not uncommon for sync to take a few minutes. | Sync often takes a few minutes. | "Not uncommon" is "often" |
+| You won't be charged until the trial is over. | Your card is charged on [date], when the trial ends. | Say when the charge happens |
+| This field cannot be left empty. | Enter your name. | Say what to enter |
+
 ## Sources
 
 Rewritten in our own words; no passage is copied. Ratios are measured data from ai-34-languages.
@@ -431,3 +455,4 @@ Rewritten in our own words; no passage is copied. Ratios are measured data from 
 - [fsu-langcomp/ai-34-languages](https://github.com/fsu-langcomp/ai-34-languages) (MIT-0/CC0): English lemmas GPT-4.1-mini overuses compared with human news text
 - Wikipedia, [Signs of AI writing](https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing)
 - Calques and non-native phrasing: common errors in product English by Turkish, German, Spanish and Indian English speakers, written for this file
+- Sections 10 and 11: William Strunk Jr., *The Elements of Style* (1918, public domain), rules 13 and 11, and the idea of the `writing-clearly-and-concisely` skill; the examples are our own

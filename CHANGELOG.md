@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.0
+
+- For each locale, `--kind store` checks App Store and Google Play fields against their length limits. It also flags repeated keywords and keywords already in the app name or subtitle. Apple measures keyword length in bytes, so each Turkish letter counts as two bytes.
+- `--kind ui` flags generic link text like "click here" and "buraya tıklayın", error messages that do not say what went wrong, and long all-caps strings.
+- The new `references/ui-copy.md` shows how to write copy for buttons, error messages, empty states, forms, notifications and onboarding. It includes English and Turkish examples and accessibility rules.
+- The new `references/store.md` explains what each store field is for and lists its limit.
+- New `references/voice.md`: an optional voice profile from 2-3 paragraphs you wrote. It is off by default and changes only the style.
+- The example files add two rules from Strunk: omit needless words, and put statements in positive form.
+- `--kind commit` and a profile for each text type.
+
 ## 0.5.0
 
 - In a cold read, the reader scores the text from 1 to 10 on each of five criteria, for a total out of 50.
