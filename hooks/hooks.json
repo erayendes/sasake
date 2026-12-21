@@ -15,6 +15,10 @@
       {
         "matcher": "Bash|shell|exec_command|local_shell",
         "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/sasake.js\" commit", "timeout": 10 }]
+      },
+      {
+        "matcher": "mcp__.*",
+        "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/sasake.js\" mcp-write", "timeout": 5 }]
       }
     ]
   }

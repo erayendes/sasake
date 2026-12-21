@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.0
+
+- `sasake mcp` starts an MCP server over stdio, so clients that cannot run hooks can still run the checks. Its four tools, `check_words`, `scan_text`, `compare_texts` and `explain_pattern`, use the same code as the CLI.
+- `.sasake.json` can point to the project's glossary in JSON, CSV or TBX. If a candidate word is in the glossary, sasake prints the project term below the list of candidates. The winner stays the same.
+- `--volume` adds Google Ads search volume from DataForSEO. It is off by default, and sasake calls DataForSEO only when `DATAFORSEO_LOGIN` and `DATAFORSEO_PASSWORD` are set.
+- Claude Code asks for confirmation before an MCP tool writes store text, such as metadata, What's New or localizations. The prompt asks you to review the Word choice block and check that each field is within its length limit. It also asks you to review the `--kind store` scan and the Cold read line. Read-only tools run without confirmation.
+- With `comment: 'true'`, the GitHub Action uses a single pull request comment to list each commit that is missing word notes and explain how to fix it. It updates that comment on every push.
+- The skill now says to look for real search data in mowteng first, then in Google Search Console (mcp-gsc). For App Store text, check Appfigures next. Check public sources last.
+- The README shows a git-cliff template that copies each commit's word notes into the changelog.
+
 ## 0.8.0
 
 - `--play <country>` adds Google Play search hints and examples alongside the App Store hints from `--store`.

@@ -8,6 +8,12 @@
 #     with:
 #       fetch-depth: 0
 #
+# With comment: 'true', a pull_request run also writes one comment on the pull request (found
+# again by the hidden marker <!-- sasake -->) and updates it on each run. The job then needs:
+#   permissions:
+#     contents: read
+#     pull-requests: write
+#
 # Only GitHub-owned actions are used, pinned to the same SHA as .github/workflows/ci.yml;
 # uv comes from pip, so nothing third-party is installed.
 name: sasake
@@ -21,6 +27,14 @@ inputs:
     description: "'true' fails the job when the sentence scan marks a sentence. The commit check always fails the job."
     required: false
     default: 'false'
+  comment:
+    description: "'true' posts one pull request comment that lists each commit lacking its word notes, with the steps to fix it, and updates that same comment on each run. Needs 'permissions: pull-requests: write' in the workflow. It never changes the result of the job."
+    required: false
+    default: 'false'
+  token:
+    description: Token for the pull request comment. Used only when comment is 'true'.
+    required: false
+    default: ${{ github.token }}
 runs:
   using: composite
   steps:
@@ -34,4 +48,6 @@ runs:
       shell: bash
       env:
         SASAKE_STRICT: ${{ inputs.strict == 'true' && '1' || '0' }}
+        SASAKE_COMMENT: ${{ inputs.comment == 'true' && 'true' || 'false' }}
+        GITHUB_TOKEN: ${{ inputs.comment == 'true' && inputs.token || '' }}
       run: node "$GITHUB_ACTION_PATH/hooks/sasake.js" ci

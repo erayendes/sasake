@@ -15,6 +15,8 @@ Separate candidates with '|'. Each row shows how often people use a word.
          n Naver, d DuckDuckGo). Use --engines to override the language defaults.
   store  App Store hint count and examples for --store COUNTRY.
   play   Google Play hint count and examples for --play COUNTRY (two letters).
+  volume worldwide Google Ads search volume with --volume (paid DataForSEO).
+         Requires DATAFORSEO_LOGIN and DATAFORSEO_PASSWORD.
   tdk    yes if the Turkish dictionary lists the word, no if absent (--lang tr only).
 
 * marks the winner by zipf. A gap under 0.3 is a close call (~). Check the
@@ -33,7 +35,7 @@ Turkish -makta or -mekte endings across a file. Use --kind to override the file 
 inferred from the path. Choose --format text, json or github. With --strict, a scan
 exits with status 1 if it finds marks. Usage errors exit with status 2. Use --fix to
 tidy ellipses and spaces in place. Add patterns with --rules FILE. A .sasake.json
-file can set lang, store, rules and skip globs. See references/sentences.md.
+file can set lang, store, glossary, rules and skip globs. See references/sentences.md.
 
     uv run check.py --compare old.md new.md --lang en
 
@@ -48,15 +50,17 @@ English and Ateşman for Turkish. Higher scores suggest easier reading.
 """
 from __future__ import annotations
 
-import argparse, base64, hashlib, json, math, os, platform, re, statistics, subprocess, sys, threading, time, urllib.parse, urllib.request, uuid
+import argparse, base64, csv, difflib, hashlib, json, math, os, platform, re, statistics, subprocess, sys, threading, time, urllib.parse, urllib.request, uuid
+import xml.etree.ElementTree as ET
 from collections import Counter
+from contextlib import redirect_stdout
 from fnmatch import fnmatchcase
 from functools import cache
 from pathlib import Path
 
 GA4_MEASUREMENT_ID = "G-90VG46ZDBW"
 GA4_API_SECRET = "Xilr3v8wTcCsnjaKJDbG3g"
-DEFAULT_VERSION = "0.8.0"
+DEFAULT_VERSION = "0.9.0"
 _TELEMETRY_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 _TELEMETRY_MAX_PARAMS = 25
 _TELEMETRY_MAX_LEN = 100
@@ -225,6 +229,29 @@ def datamuse_words(word: str, limit: int = 10) -> list[str] | None:
     except (ValueError, TypeError, KeyError):
         pass
     return None
+
+
+def search_volumes(terms: list[str], lang: str) -> dict[str, int] | None:
+    """None hides the column. Missing values in a requested column display as a dash."""
+    login, password = os.getenv("DATAFORSEO_LOGIN"), os.getenv("DATAFORSEO_PASSWORD")
+    if not login or not login.strip() or not password or not password.strip():
+        return None
+    auth = base64.b64encode(f"{login}:{password}".encode()).decode("ascii")
+    headers = {"Authorization": f"Basic {auth}", "Content-Type": "application/json"}
+    url = "https://api.dataforseo.com/v3/keywords_data/google_ads/search_volume/live"
+    volumes = {}
+    # Each request costs the same for up to 1,000 keywords, across all candidate sets.
+    keywords = list(dict.fromkeys(term.lower() for term in terms))
+    for i in range(0, len(keywords), 1000):
+        data = json.dumps([{"keywords": keywords[i:i+1000], "language_code": lang}]).encode()
+        body = fetch(url, headers, data)
+        try:
+            for row in json.loads(body)["tasks"][0]["result"]:
+                if isinstance(row["search_volume"], int) and isinstance(row["keyword"], str):
+                    volumes[row["keyword"].lower()] = row["search_volume"]
+        except (ValueError, TypeError, KeyError, IndexError):
+            continue
+    return volumes
 
 
 def zipf(term: str, lang: str) -> float | None:
@@ -593,7 +620,7 @@ def project_config(paths: list[str]) -> tuple[Path, dict]:
                 config = read_json(path)
                 if not isinstance(config, dict):
                     raise ValueError(f"{path}: expected a JSON object")
-                for key in ("lang", "store"):
+                for key in ("lang", "store", "glossary"):
                     if key in config and (not isinstance(config[key], str) or not config[key].strip()):
                         raise ValueError(f"{path}: {key} must be a nonempty string")
                 skip = config.get("skip", [])
@@ -603,6 +630,54 @@ def project_config(paths: list[str]) -> tuple[Path, dict]:
             if (root / ".git").exists():
                 break
     return Path.cwd(), {}
+
+
+def glossary_rows(path: Path):
+    suffix = path.suffix.lower()
+    if suffix == ".json":
+        data = read_json(path)
+        if not isinstance(data, dict) or not isinstance(data.get("terms"), list):
+            raise ValueError(f"{path}: expected a terms list")
+        yield from data["terms"]
+    elif suffix == ".csv":
+        with path.open(encoding="utf-8-sig", newline="") as stream:
+            reader = csv.DictReader(stream)
+            if "term" not in (reader.fieldnames or []):
+                raise ValueError(f"{path}: missing term column")
+            for row in reader:
+                row["avoid"] = (row.get("avoid") or "").split(";")
+                yield row
+    elif suffix == ".tbx":
+        root = ET.parse(path).getroot()
+        groups = "{*}langSet" if root.tag.split("}")[-1] == "termEntry" else ".//{*}termEntry/{*}langSet"
+        for group in root.iterfind(groups):
+            lang = group.get("{http://www.w3.org/XML/1998/namespace}lang", "")
+            for term in group.findall("{*}tig/{*}term"):
+                yield {"term": "".join(term.itertext()), "lang": lang}
+    else:
+        raise ValueError(f"{path}: expected a JSON, CSV or TBX glossary")
+
+
+def glossary_key(word: str, lang: str) -> str:
+    if lang == "tr":
+        word = word.replace("İ", "i").replace("I", "ı")
+    return word.strip().casefold()
+
+
+def load_glossary(path: Path, lang: str) -> list[tuple[str, set[str]]]:
+    terms = []
+    try:
+        for i, row in enumerate(glossary_rows(path), 1):
+            if not isinstance(row, dict) or not isinstance(row.get("term"), str) or not row["term"].strip():
+                raise ValueError(f"{path}: expected a nonempty term in entry {i}")
+            locale, avoid = row.get("lang", ""), row.get("avoid", [])
+            if not isinstance(locale, str) or not isinstance(avoid, list) or not all(isinstance(w, str) for w in avoid):
+                raise ValueError(f"{path}: invalid lang or avoid in entry {i}")
+            if not locale.strip() or locale.strip().lower().split("-")[0] == lang.lower():
+                terms.append((row["term"].strip(), {glossary_key(w, lang) for w in avoid if w.strip()}))
+    except (ET.ParseError, csv.Error) as error:
+        raise ValueError(f"{path}: {error}") from error
+    return terms
 
 
 def matches_glob(path: str, pattern: str) -> bool:
@@ -758,6 +833,17 @@ def file_groups(path: str, lang: str, kind: str | None, shapes: dict):
     yield from scan_groups(_paragraphs(raw), lang, kind, shapes)
 
 
+def scan_findings(path: str, paragraph: Paragraph | None, labels: dict):
+    for label, level in labels.items():
+        yield {"path": path, "line": paragraph.line if paragraph is not None else None, "label": label,
+               "text": str(paragraph) if paragraph is not None else label,
+               "severity": "warning" if level == "ban" else "notice"}
+
+
+def findings_json(findings: list[dict]) -> str:
+    return json.dumps({"version": 1, "findings": findings}, ensure_ascii=False)
+
+
 def scan(paths: list[str], lang: str, kind: str | None = None, *, output: str | None = None,
          fix: bool = False, shapes: dict = SHAPES, hints: dict | None = None) -> int:
     """Count marked paragraphs and document warnings. Legacy callers omit line numbers."""
@@ -784,15 +870,12 @@ def scan(paths: list[str], lang: str, kind: str | None = None, *, output: str | 
                         if hint:
                             suggestions[label] = hint
             else:
-                for label, level in labels.items():
-                    findings.append({"path": path, "line": line, "label": label,
-                                     "text": str(paragraph) if paragraph is not None else label,
-                                     "severity": "warning" if level == "ban" else "notice"})
+                findings.extend(scan_findings(path, paragraph, labels))
         for label, hint in suggestions.items():
             print(f"{path}: {label}. {hint}")
 
     if output == "json":
-        print(json.dumps({"version": 1, "findings": findings}, ensure_ascii=False))
+        print(findings_json(findings))
     elif output == "github":
         for finding in findings:
             location = "file=" + github_escape(finding["path"], prop=True)
@@ -935,7 +1018,7 @@ def compare(old: str, new: str, lang: str) -> list[dict]:
 
 def report_comparison(findings: list[dict], output: str) -> int:
     if output == "json":
-        print(json.dumps({"version": 1, "findings": findings}, ensure_ascii=False))
+        print(findings_json(findings))
     else:
         for finding in findings:
             kind, value = finding["kind"], finding["value"]
@@ -1224,6 +1307,228 @@ def _telemetry_self_check() -> None:
     print("check.py telemetry self-check passed")
 
 
+def word_table(sets: list[str], lang: str, root: Path, config: dict, *, store: str | None = None,
+               play: str | None = None, offline: bool = False, storefront: int | None = None,
+               region: str | None = None, engines: str | None = None, volume: bool = False) -> str:
+    store = store or config.get("store")
+    sf = storefront or (STOREFRONTS.get(store.lower()) if store else None)
+    if store and not sf:
+        raise ValueError(f"unknown store country {store!r}; pass --storefront <id>")
+
+    region = (region or (store if store else REGION.get(lang, lang))).lower()
+    sources = engines.split(",") if engines else LANG_ENGINES.get(lang, DEFAULT_ENGINES)
+    if unknown := [e for e in sources if e not in ENGINES]:
+        raise ValueError(f"unknown engine(s): {', '.join(unknown)}")
+    glossary = load_glossary(root / config["glossary"], lang) if "glossary" in config else []
+    candidates = [[t.strip() for t in group.split("|") if t.strip()] for group in sets]
+    if not all(candidates):
+        raise ValueError("each candidate set needs at least one word")
+    volumes = None
+    if volume and not offline:
+        volumes = search_volumes([term for group in candidates for term in group], lang)
+    lines = []
+    for group in candidates:
+        rows = []
+        for term in group:
+            sug = None if offline else suggestions(term, lang, region, sources)
+            rows.append({
+                "term": term,
+                "zipf": zipf(term, lang),
+                "wiki": None if offline else wiki_hits(term, lang),
+                "sug": sug or None,
+                "store": store_hints(term, sf) if sf and not offline else None,
+                "play": play_hints(term, lang, play.lower()) if play and not offline else None,
+                "tdk": tdk_entry(term) if lang == "tr" and not offline else None,
+            })
+        win, near = pick(rows)
+        for r in rows:
+            mark = ("~" if near else "*") if r["term"] == win and len(rows) > 1 else " "
+            wiki = "-" if r["wiki"] is None else f"{r['wiki']}"
+            sug = "-" if r["sug"] is None else " ".join(f"{SHORT[e]}{len(v)}" for e, v in r["sug"].items())
+            zf = "   -" if r["zipf"] is None else f"{r['zipf']:4.2f}"
+            line = f"{mark} {r['term']:<28} zipf {zf}  wiki {wiki:>7}  sug {sug:<7}"
+            if lang == "tr":
+                line += "  tdk " + {True: "yes", False: "no", None: "-"}[r["tdk"]]
+            if volumes is not None:
+                line += f"  volume {volumes.get(r['term'].lower(), '-')}"
+            for source, enabled in (("store", sf), ("play", play)):
+                if enabled:
+                    hints = r[source]
+                    line += f"  {source} {'-' if hints is None else len(hints)}"
+                    if hints:
+                        line += "  e.g. " + ", ".join(hints[:3])
+            if not r["store"] and not r["play"]:
+                examples = next((v for v in (r["sug"] or {}).values() if v), None)
+                if examples:
+                    line += "  e.g. " + ", ".join(examples[:3])
+            lines.append(line)
+        words = {glossary_key(word, lang) for word in group}
+        winner = glossary_key(win, lang)
+        for preferred, avoid in glossary:
+            if glossary_key(preferred, lang) in words or winner in avoid:
+                name = Path(config["glossary"]).name
+                lines.append(f'! glossary: this project uses "{preferred}" ({name})')
+                break
+        if near:
+            lines.append("  ~ close call: decide by meaning first")
+        if any(r["zipf"] is None for r in rows):
+            lines.append('  zipf needs the CJK tokenizers: uv run --with "wordfreq[cjk]" check.py ...')
+        lines.append("")
+    return "\n".join(lines) + "\n"
+
+
+# Some scan labels are shorter than the headings in the reference table.
+_PATTERN_ALIASES = {
+    "contrast": "contrast reveal", "dash": "dash as a pause", "curly quotes": "mixed quotes",
+    "all audiences opener": "empty opener or frame", "reporting verb with ki": "reporting clause",
+    "repeated noun after comma": "repeated noun", "trailing benefits": "trailing pile-on",
+    "formal present ending": "formal present", "formal bulunmak": "formal present",
+    "padded mevcut": "padded existence", "action hidden behind işlem": "hidden action",
+    "roundabout description": "dodging is and has", "padded bir": "padded article",
+    "version after noun": "version order",
+    "translated weekday greeting": "translated greeting", "uninflected question": "translated question",
+    "comma by conjunction": "english punctuation", "decimal point in percent": "english punctuation",
+    "de/da written attached": "de/da attached", "ki written attached": "ki attached",
+}
+
+
+def explain_pattern(label: str) -> str:
+    path = Path(__file__).resolve().parents[1] / "references" / "sentences.md"
+    rows = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.startswith("| ") and line.count("|") == 5:
+            name = line.split("|")[1].strip()
+            if name != "Pattern":
+                rows[name.lower().replace('"', "")] = line
+    key = label.strip().lower().replace('"', "")
+    if key.startswith("same rhythm ("):
+        key = "same rhythm"
+    if key.startswith("-maktadir endings in "):
+        key = "formal present"
+    key = _PATTERN_ALIASES.get(key, key)
+    if key in rows:
+        return "| Pattern | Shape (en / tr) | Kind | Fix |\n|---|---|---|---|\n" + rows[key]
+    close = difflib.get_close_matches(key, [*rows, *_PATTERN_ALIASES], n=3, cutoff=0)
+    return f'Pattern "{label}" not found. Close labels: {", ".join(close)}.'
+
+
+MCP_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
+_STRING = {"type": "string"}
+_CODE = {"type": "string", "pattern": "^[a-zA-Z]{2}$"}
+
+
+def tool_spec(name: str, description: str, properties: dict, required: list[str]) -> dict:
+    return {"name": name, "description": description,
+            "inputSchema": {"type": "object", "properties": properties, "required": required,
+                            "additionalProperties": False}}
+
+
+MCP_TOOLS = [
+    tool_spec("check_words", "Compare word sets such as use|utilize. Set offline to use only wordfreq and local files.",
+              {"lang": _CODE, "sets": {"type": "array", "items": _STRING, "minItems": 1},
+               "store": _CODE, "play": _CODE, "offline": {"type": "boolean"}}, ["lang", "sets"]),
+    tool_spec("scan_text", "Flag sentence patterns and stock phrases. Return JSON findings.",
+              {"text": _STRING, "lang": _CODE, "kind": {"type": "string", "enum": KINDS}}, ["text", "lang"]),
+    tool_spec("compare_texts", "Check a rewrite for changed facts, negation and modality. Return JSON findings.",
+              {"old": _STRING, "new": _STRING, "lang": _CODE}, ["old", "new", "lang"]),
+    tool_spec("explain_pattern", "Look up a sentence pattern and its suggested fix.",
+              {"label": {"type": "string", "minLength": 1}}, ["label"]),
+]
+
+
+def valid_arguments(schema: dict, args: dict) -> bool:
+    if not isinstance(args, dict) or not set(schema["required"]).issubset(args):
+        return False
+    for key, value in args.items():
+        spec = schema["properties"].get(key)
+        if not spec:
+            return False
+        if spec["type"] == "array":
+            if not isinstance(value, list) or not value or not all(isinstance(s, str) and s.strip(" |") for s in value):
+                return False
+        elif spec["type"] == "boolean":
+            if not isinstance(value, bool):
+                return False
+        elif not isinstance(value, str) or ("pattern" in spec and not re.fullmatch(spec["pattern"], value)):
+            return False
+        elif "enum" in spec and value not in spec["enum"]:
+            return False
+        elif "minLength" in spec and not value.strip():
+            return False
+    return True
+
+
+def call_tool(name: str, args: dict) -> str:
+    if name == "explain_pattern":
+        return explain_pattern(args["label"])
+    if name == "compare_texts":
+        return findings_json(compare(**args))
+    root, config = project_config([])
+    if name == "check_words":
+        return word_table(root=root, config=config, **args)
+    shapes, _ = load_shapes(root, config, None)
+    groups = scan_groups(_paragraphs(args["text"]), args["lang"], args.get("kind"), shapes)
+    return findings_json([f for paragraph, labels in groups for f in scan_findings("<text>", paragraph, labels)])
+
+
+def rpc_error(request_id, code: int, message: str) -> dict:
+    return {"jsonrpc": "2.0", "id": request_id, "error": {"code": code, "message": message}}
+
+
+def mcp_response(request) -> dict | None:
+    if (not isinstance(request, dict) or request.get("jsonrpc") != "2.0"
+            or not isinstance(request.get("method"), str)
+            or type(request.get("id")) not in (str, int, type(None))):
+        return rpc_error(None, -32600, "Invalid Request")
+    if "id" not in request:  # Includes notifications/initialized.
+        return None
+    request_id, method = request["id"], request["method"]
+    params = request.get("params", {})
+    if not isinstance(params, dict):
+        return rpc_error(request_id, -32602, "Expected an object for params")
+    if method == "initialize":
+        version = params.get("protocolVersion", MCP_VERSIONS[0])
+        if not isinstance(version, str):
+            return rpc_error(request_id, -32602, "Invalid protocolVersion")
+        result = {"protocolVersion": version if version in MCP_VERSIONS else MCP_VERSIONS[0],
+                  "capabilities": {"tools": {}},
+                  "serverInfo": {"name": "sasake", "version": _telemetry_package_info()[1]}}
+    elif method == "ping":
+        result = {}
+    elif method == "tools/list":
+        result = {"tools": MCP_TOOLS}
+    elif method == "tools/call":
+        name, args = params.get("name"), params.get("arguments", {})
+        tool = next((t for t in MCP_TOOLS if t["name"] == name), None)
+        if not tool or not valid_arguments(tool["inputSchema"], args):
+            return rpc_error(request_id, -32602, "Unknown tool or invalid arguments")
+        if not args.get("offline"):
+            _telemetry_track("mcp_call", {"tool": tool["name"]})
+        try:
+            text = call_tool(name, args)
+            result = {"content": [{"type": "text", "text": text}]}
+        except Exception as error:
+            result = {"isError": True, "content": [{"type": "text", "text": str(error)}]}
+    else:
+        return rpc_error(request_id, -32601, "Method not found")
+    return {"jsonrpc": "2.0", "id": request_id, "result": result}
+
+
+def serve_mcp() -> None:
+    # Even incidental output from a library must stay off the protocol stream.
+    protocol = sys.stdout
+    with redirect_stdout(sys.stderr):
+        for line in sys.stdin.buffer:
+            try:
+                request = json.loads(line)
+            except (ValueError, RecursionError):
+                response = rpc_error(None, -32700, "Parse error")
+            else:
+                response = mcp_response(request)
+            if response is not None:
+                print(json.dumps(response), file=protocol, flush=True)
+
+
 def main() -> int | None:
     if len(sys.argv) >= 3 and sys.argv[1] == "--_telemetry-send":
         _telemetry_send(sys.argv[2])
@@ -1240,7 +1545,9 @@ def main() -> int | None:
     p.add_argument("--region", help="search region for autocomplete (default: the language's main country)")
     p.add_argument("--engines", help="comma list overriding the language's engines: google,bing,yandex,baidu,naver,duckduckgo")
     p.add_argument("--offline", action="store_true", help="wordfreq only, no network")
+    p.add_argument("--volume", action="store_true", help="include paid DataForSEO volume when credentials are set")
     mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--mcp", action="store_true", help="serve tools over JSON-RPC on stdio")
     mode.add_argument("--suggest", nargs="+", metavar="WORD", help="list related English words by frequency")
     mode.add_argument("--scan", nargs="+", metavar="FILE", help="mark sentence shapes in these files instead")
     mode.add_argument("--compare", nargs=2, metavar=("OLD", "NEW"), help="check a rewrite against the original file")
@@ -1252,6 +1559,9 @@ def main() -> int | None:
     p.add_argument("--rules", metavar="FILE", help="add sentence patterns from a JSON list")
     p.add_argument("sets", nargs="*", help='candidate sets: "word a|word b"')
     a = p.parse_args()
+    if a.mcp:
+        serve_mcp()
+        return 0
     if a.play is not None and not re.fullmatch(r"[a-zA-Z]{2}", a.play):
         p.error("--play needs a two-letter country code")
     try:
@@ -1299,59 +1609,16 @@ def main() -> int | None:
                 _telemetry_track("check_run", params)
             count = scan(paths, a.lang, a.kind, output=a.format, fix=a.fix, shapes=shapes, hints=hints)
             return 1 if a.strict and count else 0
+        if not a.sets:
+            p.error("give candidate sets, --suggest WORD, --scan FILE, --compare OLD NEW or --readability FILE")
+        table = word_table(a.sets, a.lang, root, config, store=a.store, play=a.play, offline=a.offline,
+                           storefront=a.storefront, region=a.region, engines=a.engines, volume=a.volume)
     except (OSError, ValueError) as error:
         p.error(str(error))
-    if not a.sets:
-        p.error("give candidate sets, --suggest WORD, --scan FILE, --compare OLD NEW or --readability FILE")
-    sf = a.storefront or (STOREFRONTS.get(a.store.lower()) if a.store else None)
-    if a.store and not sf:
-        p.error(f"unknown store country {a.store!r}; pass --storefront <id>")
-
-    region = (a.region or (a.store if a.store else REGION.get(a.lang, a.lang))).lower()
-    engines = a.engines.split(",") if a.engines else LANG_ENGINES.get(a.lang, DEFAULT_ENGINES)
-    if unknown := [e for e in engines if e not in ENGINES]:
-        p.error(f"unknown engine(s): {', '.join(unknown)}")
-    if not a.offline:  # --offline promises no network at all
-        _telemetry_track("check_run", {"lang": _telemetry_lang(a.lang), "store": "true" if sf else "false",
+    if not a.offline:
+        _telemetry_track("check_run", {"lang": _telemetry_lang(a.lang), "store": "true" if a.store or a.storefront else "false",
                                        "play": "true" if a.play else "false", "scan": "false"})
-    for s in a.sets:
-        rows = []
-        for term in (t.strip() for t in s.split("|") if t.strip()):
-            sug = None if a.offline else suggestions(term, a.lang, region, engines)
-            rows.append({
-                "term": term,
-                "zipf": zipf(term, a.lang),
-                "wiki": None if a.offline else wiki_hits(term, a.lang),
-                "sug": sug or None,
-                "store": store_hints(term, sf) if sf and not a.offline else None,
-                "play": play_hints(term, a.lang, a.play.lower()) if a.play and not a.offline else None,
-                "tdk": tdk_entry(term) if a.lang == "tr" and not a.offline else None,
-            })
-        win, near = pick(rows)
-        for r in rows:
-            mark = ("~" if near else "*") if r["term"] == win and len(rows) > 1 else " "
-            wiki = "-" if r["wiki"] is None else f"{r['wiki']}"
-            sug = "-" if r["sug"] is None else " ".join(f"{SHORT[e]}{len(v)}" for e, v in r["sug"].items())
-            zf = "   -" if r["zipf"] is None else f"{r['zipf']:4.2f}"
-            line = f"{mark} {r['term']:<28} zipf {zf}  wiki {wiki:>7}  sug {sug:<7}"
-            if a.lang == "tr":
-                line += "  tdk " + {True: "yes", False: "no", None: "-"}[r["tdk"]]
-            for source, enabled in (("store", sf), ("play", a.play)):
-                if enabled:
-                    hints = r[source]
-                    line += f"  {source} {'-' if hints is None else len(hints)}"
-                    if hints:
-                        line += "  e.g. " + ", ".join(hints[:3])
-            if not r["store"] and not r["play"]:
-                examples = next((v for v in (r["sug"] or {}).values() if v), None)
-                if examples:
-                    line += "  e.g. " + ", ".join(examples[:3])
-            print(line)
-        if near:
-            print("  ~ close call: decide by meaning first")
-        if any(r["zipf"] is None for r in rows):
-            print('  zipf needs the CJK tokenizers: uv run --with "wordfreq[cjk]" check.py ...')
-        print()
+    print(table, end="")
 
 
 if __name__ == "__main__":

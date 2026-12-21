@@ -98,16 +98,27 @@ function gitHook() {
   console.log(`installed      commit-msg hook  ${file}`);
 }
 
+function mcp() {
+  try {
+    execFileSync('uv', ['run', '-q', path.join(SKILL, 'scripts', 'check.py'), '--mcp'], { stdio: 'inherit' });
+  } catch (error) {
+    if (error.code === 'ENOENT') console.error('sasake mcp requires uv. Install uv and add it to PATH.');
+    else if (error.code) console.error(error.message);
+    process.exitCode = error.status || 1;
+  }
+}
+
 function help() {
   console.log(`sasake: simple words, with evidence, for every text your users read
 
   npx sasake install [--only claude,codex,antigravity,gemini,cursor,agents] [--all] [--dry-run]
       copy the skill into each agent found (skill only, no hooks)
   npx sasake git-hook     add the commit gate to this repo as a git commit-msg hook (any agent)
+  npx sasake mcp          serve the four text and word tools over stdio (requires uv)
   npx sasake where        where the skill is installed
   npx sasake uninstall    remove the skill everywhere
 
 Claude Code and Codex: install the plugin instead, it brings the hooks (see README).`);
 }
 
-(({ install, uninstall, where, 'git-hook': gitHook })[cmd] || help)();
+(({ install, uninstall, where, mcp, 'git-hook': gitHook })[cmd] || help)();

@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // sasake hooks. One file, three agent events: `prompt` (UserPromptSubmit), `edit` (PostToolUse),
-// `commit` (PreToolUse on Bash). Reads the hook JSON on stdin, writes hook JSON on stdout.
-// Also: `commit-msg FILE` (git hook), `ci [BASE] [HEAD]` (server gate), `scan FILE...` (pre-commit).
+// `commit` (PreToolUse on Bash), `mcp-write` (PreToolUse on mcp__*). Reads the hook JSON on stdin,
+// writes hook JSON on stdout. Also: `commit-msg FILE` (git hook), `ci [BASE] [HEAD]` (server gate,
+// with an optional pull request comment), `scan FILE...` (pre-commit).
 'use strict';
 const { execFileSync, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
@@ -258,6 +259,110 @@ function onEdit(input) {
   return null;
 }
 
+// ---------------------------------------------------------------------------------------------
+// `mcp-write` (PreToolUse on mcp__*): before an MCP tool sends store or listing text, ask the user
+// to confirm, and show the evidence the agent must have for that text. Other MCP tools pass silently.
+
+const STORE_MD = path.join(ROOT, 'skills', 'sasake', 'references', 'store.md');
+// Used only when references/store.md cannot be read. Same values as its tables.
+const STORE_FALLBACK = [
+  { store: 'App Store', field: 'App name', stem: 'name', limit: 30, unit: 'characters' },
+  { store: 'App Store', field: 'Subtitle', stem: 'subtitle', limit: 30, unit: 'characters' },
+  { store: 'App Store', field: 'Keywords', stem: 'keywords', limit: 100, unit: 'bytes' },
+  { store: 'App Store', field: 'Promotional text', stem: 'promotional_text', limit: 170, unit: 'characters' },
+  { store: 'App Store', field: 'Description', stem: 'description', limit: 4000, unit: 'characters' },
+  { store: 'App Store', field: "What's New", stem: 'release_notes', limit: 4000, unit: 'characters' },
+  { store: 'Google Play', field: 'Title', stem: 'title', limit: 30, unit: 'characters' },
+  { store: 'Google Play', field: 'Short description', stem: 'short_description', limit: 80, unit: 'characters' },
+  { store: 'Google Play', field: 'Full description', stem: 'full_description', limit: 4000, unit: 'characters' },
+  { store: 'Google Play', field: 'Release notes', stem: 'changelogs', limit: 500, unit: 'characters' },
+];
+
+let _limits;
+// The field rows of the tables in references/store.md: | Field | `file.txt` | 30 characters | job |
+function storeLimits() {
+  if (_limits) return _limits;
+  const rows = [];
+  try {
+    let store = null;
+    for (const line of fs.readFileSync(STORE_MD, 'utf8').split('\n')) {
+      const h = line.match(/^##\s+(.+?)\s*$/);
+      if (h) { store = h[1]; continue; }
+      const cells = line.split('|').slice(1, -1).map((c) => c.trim());
+      const lim = cells.length >= 3 && cells[2].match(/^(\d+)\s+(characters|bytes)$/i);
+      if (!store || !lim) continue;
+      const stem = ((cells[1].match(/`([^`]+)`/) || [])[1] || '').split('/')[0].replace(/\.txt$/, '');
+      rows.push({ store, field: cells[0], stem, limit: Number(lim[1]), unit: lim[2].toLowerCase() });
+    }
+  } catch { /* fall back below */ }
+  _limits = rows.length ? rows : STORE_FALLBACK;
+  return _limits;
+}
+
+const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+// Keys that carry ids, codes or settings, not text a person reads.
+const NOT_TEXT = /(^|_)(ids?|uuid|token|url|href|uri|path|type|locale|language|platform|version|state|status|sku|bundle_?id|app_?id)$/i;
+
+// String leaves of the tool input that look like text a person reads, as [{ key, text }].
+function textFields(value, key = '', out = [], depth = 0) {
+  if (depth > 6 || out.length > 40) return out;
+  if (typeof value === 'string') {
+    const text = value.trim();
+    const snake = key.replace(/([a-z])([A-Z])/g, '$1_$2');
+    if (text && !NOT_TEXT.test(snake) && !(text.length <= 40 && /^[\w.:/-]+$/.test(text) && !/\s/.test(text))) out.push({ key, text });
+  } else if (Array.isArray(value)) {
+    value.forEach((v) => textFields(v, key, out, depth + 1));
+  } else if (value && typeof value === 'object') {
+    for (const [k, v] of Object.entries(value)) textFields(v, k, out, depth + 1);
+  }
+  return out;
+}
+
+// The store field a key names: "whatsNew" -> What's New, "promotionalText" -> Promotional text.
+function fieldFor(key, tool) {
+  const k = norm(key);
+  if (!k) return null;
+  const rows = storeLimits();
+  const play = /play|google|android/i.test(tool);
+  const ordered = play ? [...rows.filter((r) => !/app store/i.test(r.store)), ...rows.filter((r) => /app store/i.test(r.store))] : rows;
+  const alias = { appname: 'name', releasenotes: play ? 'releasenotes' : 'whatsnew', changelog: play ? 'releasenotes' : 'whatsnew' }[k] || k;
+  return ordered.find((r) => norm(r.field) === alias || norm(r.stem) === alias) || null;
+}
+
+const measure = (text, unit) => (unit === 'bytes' ? Buffer.byteLength(text, 'utf8') : [...text].length);
+
+function mcpWriteReason(tool, ti) {
+  const limits = storeLimits();
+  const byStore = new Map();
+  for (const r of limits) byStore.set(r.store, [...(byStore.get(r.store) || []), `${r.field} ${r.limit} ${r.unit}`]);
+  const found = textFields(ti).map(({ key, text }) => {
+    const f = fieldFor(key, tool);
+    if (!f) return `${key || 'text'}: ${[...text].length} characters`;
+    const n = measure(text, f.unit);
+    return `${key} (${f.store} ${f.field}): ${n}/${f.limit} ${f.unit}${n > f.limit ? ', OVER THE LIMIT' : ''}`;
+  });
+  return [
+    `sasake: ${tool} sends text end users read (store fields, What's New, localizations). Confirm only if the agent has shown this evidence for the exact text it sends:`,
+    `  1. A "Word choice (<lang>):" block for its key words, one block per language, from uv run -q "${CHECK}" --lang <code> --store <country> "a|b" (--play <country> for Google Play). Example:`,
+    '     Word choice (en):',
+    '     - utilize → use (3.75 → 5.81)',
+    '  2. Each field within its limit (references/store.md):',
+    ...[...byStore].map(([store, list]) => `     ${store}: ${list.join(', ')}`),
+    ...(found.length ? ['     In this call:', ...found.slice(0, 12).map((l) => `     - ${l}`)] : []),
+    `  3. The store scan on that text: save each field to a file named like the fastlane file (subtitle.txt, release_notes.txt) and run uv run -q "${CHECK}" --lang <code> --kind store --scan <files>. Fix every field over its limit.`,
+    `  4. A cold read by a fresh reader, with its line: ${READ_EXAMPLE}`,
+    'Nothing is committed for text sent this way, so the agent gives these lines to the user here. If they are missing, decline and ask the agent for them.',
+  ].join('\n');
+}
+
+function onMcpWrite(input) {
+  const tool = input.tool_name || '';
+  if (!(tool.startsWith('mcp__') && MCP_WRITE.test(tool) && MCP_VERB.test(tool))) return null;
+  // Codex does not support "ask" in PreToolUse yet; there the PostToolUse reminder still runs.
+  if (detectAgent(input) === 'codex') return null;
+  return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: mcpWriteReason(tool, input.tool_input || {}) } };
+}
+
 function git(cwd, args) {
   try {
     return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000 });
@@ -439,7 +544,8 @@ function ciScan(root, files, strict) {
   return strict ? 1 : 0;
 }
 
-function ci(args = [], cwd = process.cwd(), env = process.env) {
+// `report`, when given, collects the range and each failing commit for the pull request comment.
+function ci(args = [], cwd = process.cwd(), env = process.env, report = null) {
   const root = gitTry(cwd, ['rev-parse', '--show-toplevel']);
   if (!root) {
     out('::error title=sasake::Not a git repository. Check out the code first (actions/checkout with fetch-depth: 0).');
@@ -452,6 +558,7 @@ function ci(args = [], cwd = process.cwd(), env = process.env) {
   }
   const { base, head } = range;
   const short = (sha) => sha.slice(0, 7);
+  if (report) Object.assign(report, { base, head, failures: [] });
   const shas = gitOut(root, ['rev-list', '--reverse', '--no-merges', `${base}..${head}`]).split('\n').filter(Boolean);
   const changed = new Set();
   const skippedAll = new Set();
@@ -477,6 +584,7 @@ function ci(args = [], cwd = process.cwd(), env = process.env) {
       continue;
     }
     failed++;
+    if (report) report.failures.push({ sha, subject, files: hits, lacks, failed: bad });
     if (lacks.length) {
       out(`::error title=${escProp(`sasake: commit ${short(sha)} lacks word notes`)}::${escData(
         `${short(sha)} "${subject}" changes text end users read (${listFiles(hits)}) but its message has no ${lacks.join(' and no ')} (missing: ${missingKind(msg)}). `
@@ -498,6 +606,119 @@ function ci(args = [], cwd = process.cwd(), env = process.env) {
   return failed || scan ? 1 : 0;
 }
 
+// ---------------------------------------------------------------------------------------------
+// Pull request comment (action input `comment: 'true'`, env SASAKE_COMMENT). One comment per pull
+// request, found by MARKER and updated on each run. It never changes the exit code of `ci`.
+
+const MARKER = '<!-- sasake -->';
+
+function commentBody(report) {
+  const short = (sha) => sha.slice(0, 7);
+  const range = report.base && report.head ? ` Checked ${short(report.base)}..${short(report.head)}.` : '';
+  const fails = report.failures || [];
+  if (!fails.length) {
+    return [MARKER, '### sasake: all commits pass', '',
+      'Every commit that changes text end users read now has its Word choice block and Cold read line.'].join('\n');
+  }
+  const noWord = fails.some((f) => f.lacks.some((l) => /Word choice/.test(l)));
+  const noRead = fails.some((f) => f.lacks.some((l) => /Cold read/.test(l)));
+  const badRead = fails.some((f) => f.failed.length);
+  const md = (s) => String(s).replace(/([\\`*_[\]<>|])/g, '\\$1');
+  const lines = fails.map((f) => {
+    const why = [
+      f.lacks.length && `no ${f.lacks.map((l) => l.replace(/"([^"]+)"/, '`$1`')).join(' and no ')}`,
+      f.failed.length && `its cold read did not pass: ${f.failed.map((r) => `${md(r.line)} (${r.why})`).join(', ')}`,
+    ].filter(Boolean).join('; ');
+    return `- \`${short(f.sha)}\` ${md(f.subject)}: ${why}. Files: ${f.files.slice(0, 5).map((x) => `\`${x}\``).join(', ')}${f.files.length > 5 ? ', ...' : ''}`;
+  });
+  const steps = [];
+  if (noWord) {
+    steps.push('Check the key words in that language: `uv run -q check.py --lang <code> "a|b"`. Add `--store <country>` for App Store text. Use the most common form.');
+    steps.push('Add a `Word choice (<lang>):` block to the commit message body, one line per word you chose, for example `- utilize → use (3.75 → 5.81)`.');
+  }
+  if (noRead) {
+    steps.push('Give the final text to a fresh reader that never saw the draft (cold read), and apply what it flags.');
+    steps.push(`Add a \`Cold read (<lang>):\` line to the same message: reader, rounds, PASSED or FAILED, score out of 50. For example \`${READ_EXAMPLE}\`.`);
+  }
+  if (badRead) {
+    steps.push('For a failed cold read: fix the text, then run another round with a new reader (three rounds at most). It passes with no critical finding left and 35/50 or more. Write the new result on the Cold read line.');
+  }
+  if (noWord || noRead) steps.push('For an edit with no word choice (typo, link, version), write `Word choice: none (<why>)` and `Cold read: none (<why>)`.');
+  steps.push('Change the message with `git commit --amend` for the last commit, or `git rebase -i <base>` for an older one.');
+  steps.push('Push again with `git push --force-with-lease`. This comment updates on the next run.');
+  return [
+    MARKER,
+    `### sasake: ${fails.length} commit(s) need word notes`,
+    '',
+    `These commits change text end users read, but their messages lack the evidence.${range}`,
+    '',
+    ...lines,
+    '',
+    '**To fix it**',
+    '',
+    ...steps.map((s, i) => `${i + 1}. ${s}`),
+    '',
+    'Do not bypass this check with `--no-verify`. The check runs again on every push.',
+  ].join('\n');
+}
+
+// Posts or updates the one sasake comment. Returns what it did: 'off', 'not-pr', 'no-token',
+// 'created', 'updated', 'unchanged', 'none' (all pass, no old comment) or 'error'. Never throws.
+async function prComment(report, env = process.env) {
+  try {
+    if (!(env.SASAKE_COMMENT === 'true' || env.SASAKE_COMMENT === '1')) return 'off';
+    const event = env.GITHUB_EVENT_PATH ? readEvent(env) : {};
+    const pr = event.pull_request;
+    const number = pr && (pr.number || event.number);
+    const repo = env.GITHUB_REPOSITORY || (event.repository && event.repository.full_name);
+    if (!number || !repo) {
+      out('::notice title=sasake::The pull request comment runs only on pull_request events, so it was skipped.');
+      return 'not-pr';
+    }
+    const token = env.GITHUB_TOKEN;
+    if (!token) {
+      out('::notice title=sasake::The pull request comment was skipped: GITHUB_TOKEN is not set. The workflow needs "permissions: pull-requests: write".');
+      return 'no-token';
+    }
+    if (typeof globalThis.fetch !== 'function') {
+      out('::notice title=sasake::The pull request comment was skipped: this Node.js has no fetch. Use Node.js 18 or later.');
+      return 'error';
+    }
+    const api = (env.GITHUB_API_URL || 'https://api.github.com').replace(/\/+$/, '');
+    const headers = {
+      Accept: 'application/vnd.github+json',
+      Authorization: `Bearer ${token}`,
+      'X-GitHub-Api-Version': '2022-11-28',
+      'Content-Type': 'application/json',
+      'User-Agent': 'sasake',
+    };
+    const call = async (method, url, body) => {
+      const res = await globalThis.fetch(url, { method, headers, ...(body ? { body: JSON.stringify(body) } : {}) });
+      if (!res.ok) throw new Error(`${method} ${url.replace(api, '')} answered ${res.status}`);
+      return res.status === 204 ? null : res.json();
+    };
+    let old = null;
+    for (let page = 1; page <= 10 && !old; page++) {
+      const list = await call('GET', `${api}/repos/${repo}/issues/${number}/comments?per_page=100&page=${page}`);
+      if (!Array.isArray(list)) break;
+      old = list.find((c) => c && typeof c.body === 'string' && c.body.includes(MARKER)) || null;
+      if (list.length < 100) break;
+    }
+    const body = commentBody(report);
+    if (!(report.failures || []).length && !old) return 'none';
+    if (old) {
+      if (old.body === body) return 'unchanged';
+      await call('PATCH', `${api}/repos/${repo}/issues/comments/${old.id}`, { body });
+      return 'updated';
+    }
+    await call('POST', `${api}/repos/${repo}/issues/${number}/comments`, { body });
+    return 'created';
+  } catch (e) {
+    out(`::warning title=sasake::${escData(`The pull request comment could not be written (${e && e.message ? e.message : e}). Give the workflow "permissions: pull-requests: write". Pull requests from forks get a read-only token.`)}`);
+    return 'error';
+  }
+}
+
 // pre-commit `sasake-scan`: marks machine-like sentences in the staged user-facing files. Warns only.
 function scanFiles(files, cwd = process.cwd()) {
   const root = repoRoot(cwd);
@@ -516,7 +737,7 @@ function scanFiles(files, cwd = process.cwd()) {
   return 0;
 }
 
-const HANDLERS = { prompt: onPrompt, edit: onEdit, commit: onCommit };
+const HANDLERS = { prompt: onPrompt, edit: onEdit, commit: onCommit, 'mcp-write': onMcpWrite };
 
 function run(mode, raw) {
   let input;
@@ -529,7 +750,9 @@ if (require.main === module && process.argv[2] === 'commit-msg') {
   const why = commitMsg(process.argv[3]);
   if (why) { process.stderr.write(`${why}\n`); process.exit(1); }
 } else if (require.main === module && process.argv[2] === 'ci') {
-  process.exitCode = ci(process.argv.slice(3));
+  const report = {};
+  process.exitCode = ci(process.argv.slice(3), process.cwd(), process.env, report);
+  if (report.head) prComment(report, process.env); // async; the exit code stays as ci set it
 } else if (require.main === module && process.argv[2] === 'scan') {
   process.exitCode = scanFiles(process.argv.slice(3));
 } else if (require.main === module) {
@@ -541,4 +764,4 @@ if (require.main === module && process.argv[2] === 'commit-msg') {
   });
 }
 
-module.exports = { run, isUserFacing, userFacingState, findConfig, fileKind, commitMsg, missingNote, coldReads, failedReads, ci };
+module.exports = { run, isUserFacing, userFacingState, findConfig, fileKind, commitMsg, missingNote, coldReads, failedReads, ci, prComment, commentBody, storeLimits, MARKER };

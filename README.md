@@ -110,9 +110,44 @@ Rules in a prompt get lost in long sessions. The hooks keep them in place:
 |---|---|---|
 | Prompt | You ask for a changelog, What's New, README, store text, UI copy, a translation | Brings the skill into context |
 | Edit | The agent writes a user-facing file, or a store/listing MCP tool | Short reminder with the exact command |
+| Store write | An MCP tool is about to send store text: metadata, What's New, localizations | Asks you to confirm, and lists the evidence you should see first |
 | Commit | `git commit` changes user-facing files and the message has no `Word choice` block or no `Cold read` line | Holds the commit and lists each missing step, with an example line |
 
 A commit that changes no wording, such as a typo fix, a new link or a version bump, passes with `Word choice: none (typo fix)` and `Cold read: none (typo fix)`. Do not skip the gate with `--no-verify`. The GitHub Action below checks every commit again on the server.
+
+Text that an MCP tool sends to App Store Connect, Google Play or a CMS never goes through a commit. So the Store write hook stops before the call and asks you. The question lists what the agent should have shown you for that exact text: the `Word choice` block, each field's length against its limit from [references/store.md](skills/sasake/references/store.md), the `--kind store` scan and the `Cold read` line. Tools that only read pass with no question. In Codex, this hook does not ask yet; the Edit reminder still runs after the call.
+
+## Evidence in the changelog
+
+The `Word choice` lines are already in your commits. [git-cliff](https://git-cliff.org) can copy them into the changelog, under each change. Add this to the `body` template in `cliff.toml` (git-cliff 2.0 or later):
+
+```toml
+[changelog]
+body = """
+{% for group, commits in commits | group_by(attribute="group") %}
+### {{ group | upper_first }}
+{% for commit in commits %}
+- {{ commit.message | split(pat="\n") | first | trim }}
+{%- for line in commit.raw_message | split(pat="\n") %}
+{%- set l = line | trim %}
+{%- if l is starting_with("Word choice") or l is starting_with("Kelime seçimi") or (l is starting_with("- ") and "→" in l) %}
+  {{ l }}
+{%- endif %}
+{%- endfor %}
+{%- endfor %}
+{% endfor %}
+"""
+```
+
+Each entry then shows the words that changed and why:
+
+```markdown
+- Shorter store text
+  Word choice (en):
+  - utilize → use (3.75 → 5.81)
+```
+
+The template keeps the `Word choice` heading and each line with an arrow. Edit the `if` line to keep other lines too, such as `Cold read`.
 
 User-facing files: `README*`, `CHANGELOG*`, release notes, What's New, `fastlane/metadata/`, `.xcstrings`, `.strings`, `strings.xml`, `.arb`, `.po`, `.xliff`, `locales/`, `i18n/`, `l10n/`, `docs/**/*.md`.
 
@@ -120,16 +155,47 @@ User-facing files: `README*`, `CHANGELOG*`, release notes, What's New, `fastlane
 
 | Agent | Skill | Hooks | How |
 |---|---|---|---|
-| Claude Code | yes | all three | `claude plugin marketplace add erayendes/sasake` then `claude plugin install sasake@sasake` |
-| Codex (CLI and app) | yes | all three | `codex plugin marketplace add erayendes/sasake` then `codex plugin add sasake@sasake`; trust the hooks in `/hooks` |
+| Claude Code | yes | all four | `claude plugin marketplace add erayendes/sasake` then `claude plugin install sasake@sasake` |
+| Codex (CLI and app) | yes | all but Store write | `codex plugin marketplace add erayendes/sasake` then `codex plugin add sasake@sasake`; trust the hooks in `/hooks` |
 | Antigravity, Gemini CLI, Cursor, any Agent Skills agent | yes | commit gate through git | `npx sasake install`, then `npx sasake git-hook` in each repo |
 | Any agent, or a person | - | commit gate | `npx sasake git-hook` in the repo |
 | GitHub, on every pull request | - | commit gate and sentence scan | GitHub Action, see below |
 | [pre-commit](https://pre-commit.com) | - | commit gate and sentence scan | `.pre-commit-config.yaml`, see below |
+| Any MCP client | four tools | commit gate through git | `npx -y sasake mcp`, see below |
 
 `npx sasake git-hook` adds a git `commit-msg` hook, so the commit gate works whoever writes the commit. `npx sasake where` shows where the skill is installed; `npx sasake uninstall` removes it.
 
 The word check needs [uv](https://docs.astral.sh/uv/). The hooks need Node.js.
+
+### MCP clients
+
+Clients that cannot run hooks can still run the same checks through MCP tools over stdio. They need Node.js and uv.
+
+For Claude Code:
+
+```bash
+claude mcp add --scope user sasake -- npx -y sasake mcp
+```
+
+For other clients, add this server to the MCP configuration:
+
+```json
+{
+  "mcpServers": {
+    "sasake": {
+      "command": "npx",
+      "args": ["-y", "sasake", "mcp"]
+    }
+  }
+}
+```
+
+- `check_words` compares candidate words using the same sources as the CLI.
+- `scan_text` flags sentence shapes and stock phrases.
+- `compare_texts` checks a rewrite for added or dropped facts, negation and modal verbs.
+- `explain_pattern` shows the row for a pattern in `references/sentences.md`, including the fix.
+
+The commit gate still runs in git, and a second agent still does the cold read.
 
 ### GitHub Action
 
@@ -147,6 +213,27 @@ jobs:
 ```
 
 Keep `fetch-depth: 0`. The gate needs every commit in the pull request, and a shallow checkout has only the last one. The scan reports warnings. Add `with: { strict: 'true' }` to the sasake step to make those warnings fail the job. GitHub's own `setup-node` is the only action it uses, and it installs uv with pip.
+
+#### Comment on the pull request
+
+Set `comment: 'true'` to get a single comment on the pull request. The comment lists each commit that is missing a `Word choice` block or a `Cold read` line and explains how to fix it. On the next push, sasake looks for the hidden `<!-- sasake -->` line to find and update the comment, so it never adds a second one. When all commits pass, sasake updates the existing comment to say so. If there is no comment yet, sasake skips posting one.
+
+```yaml
+on: pull_request
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  sasake:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - uses: erayendes/sasake@v0.9.0
+        with: { comment: 'true' }
+```
+
+The job needs `pull-requests: write` to post the comment. It uses its `GITHUB_TOKEN` unless you pass another token with `token:`. If the job has no token, or only a read-only token, as on pull requests from forks, it prints a notice and continues. The comment has no effect on whether the job passes or fails.
 
 ### pre-commit
 
@@ -177,6 +264,8 @@ Put a `.sasake.json` file in the root of your repository. All keys are optional.
 - `lang` and `store` are the defaults for `--lang` and `--store`. A flag you pass wins.
 - `rules` adds your own patterns to `--scan`. Set it to a file path or to the list of patterns itself. Each rule looks like `{"name": "...", "regex": "...", "lang": "en", "kind": "ban"}`. `kind` is `ban` or `cap`, `lang` can be `any`, and `fix` is optional.
 - `skip` lists files that `--scan` and the hooks leave out. The globs are relative to the repository root, and `**` matches any number of folders. The git hook and the GitHub Action print the files they left out.
+
+- `glossary` points to the project's glossary in JSON, CSV or TBX. Lokalise, Crowdin and Tolgee can export glossaries in these formats. Each JSON entry has a `term` and can also have `lang` and an `avoid` list. CSV uses the same column names; separate the words in `avoid` with semicolons. If a candidate is a project term, or the winner is in an `avoid` list, sasake prints the project term below the list of candidates. The winner stays the same.
 
 ## Limits
 
