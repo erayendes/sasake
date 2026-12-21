@@ -84,7 +84,7 @@ Last line.""")
 
     def test_infer_per_file_and_override_from_cli(self):
         text = ("The archive contains maps, notes, sketches, and a list of every address "
-                "we visited during our trip to the coast last summer.")
+                "we visited during our trip to the coast last summer and the photos we took on the long drive back home.")
         ui = self.write("Demo.xcstrings", json.dumps({"message": text}))
         docs = self.write("README.md", text)
 

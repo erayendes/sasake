@@ -36,7 +36,8 @@ KIND_NAMES = {"readme": "README", "changelog": "changelog", "store": "app store 
 
 
 def load_cases(path: Path, limit: int | None) -> list[dict]:
-    data = json.loads(path.read_text(encoding="utf-8"))
+    import scan_eval
+    data = scan_eval.load(path)
     cases = [case for case in data["cases"] if case.get("split") == "test"]
     return cases[:limit] if limit else cases
 
@@ -138,7 +139,10 @@ def call(family: str, model: str, prompt: str, args) -> tuple[str, str]:
     if proc.returncode != 0:
         raise RuntimeError(f"exit {proc.returncode}: {(proc.stderr or proc.stdout).strip()[-500:]}")
     answer = parse_claude(proc.stdout) if family == "claude" else parse_codex(proc.stdout)
-    return proc.stdout, clean(answer)
+    output = clean(answer)
+    if not output:
+        raise RuntimeError("empty rewrite")
+    return proc.stdout, output
 
 
 # ---- scoring ----
@@ -158,40 +162,12 @@ def scan_labels(check, text: str, lang: str, kind: str) -> list[str]:
     return labels
 
 
-_VOWELS = {"en": "aeiouy", "tr": "aeıioöuü"}
-
-
-def _local_readability(text: str, lang: str) -> float | None:
-    """English Flesch Reading Ease or Turkish Ateşman; syllables are vowel groups."""
-    if lang == "tr":
-        text = text.replace("I", "ı").replace("İ", "i")
-    words = re.findall(r"[^\W\d_]+(?:['’][^\W\d_]+)*", text.lower())
-    if not words:
-        return None
-    sentences = max(1, len([s for s in re.split(r"[.!?…]+(?:\s+|$)", text) if re.search(r"[^\W\d_]", s)]))
-    vowels = _VOWELS.get(lang, _VOWELS["en"])
-    syllables = sum(max(1, len(re.findall(f"[{vowels}]+", word))) for word in words)
-    per_word, per_sentence = syllables / len(words), len(words) / sentences
-    if lang == "tr":
-        return 198.825 - 40.175 * per_word - 2.610 * per_sentence
-    return 206.835 - 1.015 * per_sentence - 84.6 * per_word
-
-
 def readability(check, text: str, lang: str) -> float | None:
-    """Use check.py's readability function when it has one, so the numbers match --readability."""
-    for name in ("readability", "readability_score"):
-        fn = getattr(check, name, None)
-        if callable(fn):
-            try:
-                score = fn([part.strip() for part in text.split("\n\n") if part.strip()], lang)  # check.readability takes paragraphs
-            except Exception:  # noqa: BLE001 - fall back to the formula below
-                break
-            if isinstance(score, (int, float)):
-                return float(score)
-            if isinstance(score, tuple) and score and isinstance(score[0], (int, float)):
-                return float(score[0])
-            break
-    return _local_readability(text, lang)
+    """Use exactly the same prose boundaries and syllable counts as the CLI."""
+    try:
+        return check.readability(check._paragraphs(text), lang)
+    except ValueError:
+        return None
 
 
 def keep_lost(keep: list[str], output: str) -> list[str]:
@@ -228,6 +204,52 @@ def _mean(values: list[float]) -> float | None:
     return sum(values) / len(values) if values else None
 
 
+def paired_metrics(results: list[dict], cases: list[dict]) -> list[str]:
+    """Use only complete pairs. Scan coverage belongs to inputs, not rewrites."""
+    rows = ["", "| Input language | Recall | Precision |",
+            "|---|---:|---:|"]
+    expected = {case["id"]: set(case["expected"]) for case in cases}
+    inputs = {}
+    pairs = {}
+    for row in results:
+        if not row["ok"]:
+            continue
+        key = row["model"], row["lang"], row["case"]
+        pair = pairs.setdefault(key, {})
+        if row["condition"] in pair:
+            raise ValueError(f"duplicate result for {key} in {row['condition']}")
+        pair[row["condition"]] = row
+        inputs.setdefault(row["case"], set(row["input_marks"]))
+
+    def rate(count, total):
+        return f"{count / total:.1%}" if total else "n/a"
+
+    for lang in sorted({case["lang"] for case in cases}):
+        ids = [case["id"] for case in cases if case["lang"] == lang and case["id"] in inputs]
+        hits = sum(len(expected[i] & inputs[i]) for i in ids)
+        recall = rate(hits, sum(len(expected[i]) for i in ids))
+        precision = rate(hits, sum(len(inputs[i]) for i in ids))
+        rows.append(f"| {lang} | {recall} | {precision} |")
+
+    rows.extend(["", "| Model | Skill | Lang | Pairs | Texts with meaning errors | Damage |",
+                 "|---|---|---|---:|---:|---:|"])
+    groups = {}
+    for (model, lang, _), pair in pairs.items():
+        if all(condition in pair for condition in CONDITIONS):
+            groups.setdefault((model, lang), []).append(pair)
+    for (model, lang), complete in sorted(groups.items()):
+        for condition in CONDITIONS:
+            group = [pair[condition] for pair in complete]
+            errors = sum(bool(r["errors"]) for r in group)
+            damage = sum(bool(r["errors"] or set(r["marks"]) - set(r["input_marks"])) for r in group)
+            rows.append(f"| {model} | {condition} | {lang} | {len(group)} | {rate(errors, len(group))} "
+                        f"| {rate(damage, len(group))} |")
+    if not groups:
+        rows.append("")
+        rows.append("No model returned both rewrites for any case.")
+    return rows
+
+
 def table(results: list[dict], models: list[tuple[str, str]], cases: list[dict]) -> str:
     rows = ["| Model | Skill | Lang | Texts | Failed | Marks per text | Meaning errors | Meaning warnings | Readability change |",
             "|---|---|---|---:|---:|---:|---:|---:|---:|"]
@@ -259,6 +281,7 @@ def table(results: list[dict], models: list[tuple[str, str]], cases: list[dict])
                             f"| {_mean([len(r['marks']) for r in ok]):.2f} "
                             f"| {sum(r['errors'] for r in ok)} | {sum(r['warnings'] for r in ok)} "
                             f"| {'n/a' if change is None else f'{change:+.1f}'} |")
+    rows.extend(paired_metrics(results, cases))
     return "\n".join(rows)
 
 

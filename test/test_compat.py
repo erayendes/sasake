@@ -15,7 +15,7 @@ ENV = {**os.environ, "SASAKE_TELEMETRY": "0", "GITHUB_TOKEN": "", "GITHUB_EVENT_
 
 class Compatibility(unittest.TestCase):
     def setUp(self):
-        tmp = tempfile.TemporaryDirectory(dir=".")
+        tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name).resolve()
         (self.root / ".git").mkdir()

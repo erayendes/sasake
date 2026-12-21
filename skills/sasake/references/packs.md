@@ -22,11 +22,36 @@ Each pack is a plain Python file in [packs/](../packs/). It holds:
 | `en` | yes, English | The English shapes and stock phrases in [sentences.md](sentences.md). |
 | `tr` | yes, Turkish | The Turkish shapes, stock phrases and TDK spelling rules in [sentences.md](sentences.md). |
 | `docs` | yes, for `readme`, `docs` and `ui` | Link text that says nothing, such as "click here" or "read more". |
-| `ui` | yes, for `ui` | An error message that gives no cause, and long strings in all caps. |
-| `store` | yes, for `store` | Claims that stores reject or readers distrust, such as "#1", "best app", or "free" or a price in the name or subtitle. |
+| `ui` | yes, for `ui` | An error message that gives no cause or is only a code, "Invalid" with no rule, an instruction that names a control only by its color or place, and long strings in all caps. See [ui-copy.md](ui-copy.md). |
+| `store` | yes, for `store` | Claims that stores reject or readers distrust, such as "#1", "best app" or "top-rated app"; "free", a price or a percent discount in the name, subtitle or title; a listing that opens with "Welcome to"; "app" or "free" as a term in the keywords field. See [store.md](store.md). |
 | `inclusive` | no | English and Turkish words that leave people out or assume a gender, each with a neutral word to use instead. |
 
 A pack runs when it is on, its `LANG` matches the text or is `any`, and its `KINDS` includes the text kind or is `None`.
+
+## Text kinds
+
+The text kind comes from the file path, or from `--kind`. It picks the packs that run and the checks that fit that kind of text:
+
+| Kind | Packs on top of `any` and the language pack | Checks it leaves out |
+|---|---|---|
+| `readme`, `docs` | `docs` | none |
+| `changelog`, `commit` | none | none |
+| `store` | `store` | same rhythm (fields are short); adds field limits and repeated keywords |
+| `ui` | `docs`, `ui` | same rhythm and long sentences (strings are short) |
+
+The `-mektedir` share is checked for Turkish in every kind. [sentences.md](sentences.md) has the numbers the scan uses for each kind.
+
+Each kind also has a target for the writer. The scan does not check these; they say what a good text of that kind sounds like:
+
+| Kind | Sentences | Tone |
+|---|---|---|
+| `readme`, `docs` | Most under 20 words. Steps as a numbered list, one action each | Present tense. Speaks to the reader ("you"; Turkish siz or no person) and tells them what to do |
+| `changelog` | One change per line, the result the reader notices first | Says what changed for the reader, not how the code changed. No greetings, no thanks |
+| `commit` | A short subject line, then why in the body | Plain and factual, in the project's own commit style |
+| `store` | The first lines carry the point; one claim per sentence | Present tense, facts the app can show, no rank or price claims ([store.md](store.md)) |
+| `ui` | As short as the type allows ([ui-copy.md](ui-copy.md), "Tone and length") | Commands for actions, sentences for messages; Turkish siz or no person |
+
+A [voice profile](voice.md), when the user gives one, sets the style inside these targets.
 
 ## Turn packs on and off
 

@@ -2,7 +2,7 @@
 
     uv run --no-project --python 3.12 python -m unittest discover -s test -p "test_*.py"
 """
-import json, os, sys, unittest
+import json, os, sys, time, unittest
 from pathlib import Path
 
 os.environ.setdefault("SASAKE_TELEMETRY", "0")
@@ -38,6 +38,13 @@ class ScanCases(unittest.TestCase):
                 for text in case["miss"]:
                     with self.subTest(lang=lang, label=case["label"], miss=text):
                         self.assertFalse(has(labels(text, lang), case["label"]), labels(text, lang))
+
+    def test_long_lines_stay_linear_for_en_and_tr(self):
+        for lang, sample in (("en", "word " * 15000), ("tr", "kelime " * 15000)):
+            with self.subTest(lang=lang):
+                started = time.monotonic()
+                self.assertEqual(check.find(sample, lang), [])
+                self.assertLess(time.monotonic() - started, 2.0)
 
 
 if __name__ == "__main__":

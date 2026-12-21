@@ -39,7 +39,7 @@ def validate(value, schema, path="$"):
 
 class SchemaTests(unittest.TestCase):
     def setUp(self):
-        tmp = tempfile.TemporaryDirectory(dir=".")
+        tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         (self.root / ".git").mkdir()

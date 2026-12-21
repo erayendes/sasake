@@ -24,7 +24,7 @@
     "LICENSE"
   ],
   "scripts": {
-    "test": "node --test",
+    "test": "node --test test/*.test.js",
     "test:py": "uv run -q --no-project --python 3.12 python -m unittest discover -s test -p \"test_*.py\""
   },
   "engines": {

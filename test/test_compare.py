@@ -90,6 +90,15 @@ class CompareCLI(unittest.TestCase):
         self.assertIn({"severity": "warning", "kind": "dropped name", "value": "Alice"},
                       check.compare("Alice signed in. Ask Alice.", "Bob signed in.", "en"))
 
+    def test_swapped_numbers_in_the_same_sentence(self):
+        for lang, old, new in [("tr", "İlk ay 10 TL, sonra 50 TL.", "İlk ay 50 TL, sonra 10 TL."),
+                               ("en", "Pay $5 now and $20 later.", "Pay $20 now and $5 later.")]:
+            with self.subTest(lang=lang):
+                self.assertEqual([f["kind"] for f in check.compare(old, new, lang)], ["swapped numbers"])
+        # Moving a number to another sentence or rewording around it is not a swap.
+        self.assertEqual(check.compare("The fee is 3.5%. It starts on day 5.", "It starts on day 5. The fee is 3.5%.", "en"), [])
+        self.assertEqual(check.compare("İlk ay 10 TL, sonra 50 TL.", "İlk ay 10 TL ödersiniz, sonra 50 TL.", "tr"), [])
+
     def test_json_contract(self):
         for lang, old, new in [("en", "Wait 5 days.", "Wait 30 days."),
                                ("tr", "5 gün bekleyin.", "30 gün bekleyin.")]:
@@ -129,6 +138,37 @@ class CompareCLI(unittest.TestCase):
 
 
 class CompareTokens(unittest.TestCase):
+    def test_dates_times_code_scales_and_acronyms(self):
+        for lang, old, new, kind, value in [
+            ("tr", "12/04/2027", "04/12/2027", "date", "04/12/2027"),
+            ("en", "02.08.2027", "08.02.2027", "date", "08.02.2027"),
+            ("tr", "14:12", "12:14", "time", "12:14"),
+            ("en", "~~~sh\nls\n~~~", "~~~sh\npwd\n~~~", "code", "~~~sh\npwd\n~~~"),
+            ("tr", "2 milyon", "2 milyar", "number", "2 milyar"),
+            ("en", "5 million", "5 billion", "number", "5 billion"),
+            ("en", "Sync works.", "HTTPS works.", "name", "HTTPS"),
+        ]:
+            with self.subTest(value=value):
+                self.assertEqual(check.compare(old, new, lang)[0],
+                                 {"severity": "error", "kind": "added " + kind, "value": value})
+                self.assertEqual(check.compare(new, new, lang), [])
+        self.assertEqual(check.compare("12.04.2027", "12/04/2027", "tr"), [])
+        self.assertEqual(check.compare("12,5 milyon", "12.5 milyon", "tr"), [])
+        self.assertEqual(check.compare("21 March 2027", "March 21, 2027", "en"), [])
+
+    def test_quantity_units_and_minus_sign(self):
+        for original, changed in [("−25", "25"), ("6 km", "6 miles"), ("50 MB", "50 GB"),
+                                  ("1 milyon", "1 milyar")]:
+            self.assertEqual(check.compare(original, changed, "tr")[0]["severity"], "error")
+        for original, same in [("−25", "-25"), ("2 kilometres", "2 km"), ("45MB", "45 MB"),
+                               ("2 bin", "2000"), ("2.5 million", "2,500,000")]:
+            self.assertEqual(check.compare(original, same, "en"), [])
+
+    def test_conditional_modals_and_equivalent_contractions(self):
+        for cue in ("could", "would", "might"):
+            self.assertEqual(check.compare("We " + cue + " wait.", "We wait.", "en")[0]["kind"], "modality changed")
+        self.assertEqual(check.compare("We couldn't go.", "We could not go.", "en"), [])
+
     def test_grouped_numbers_preserve_decimals(self):
         self.assertEqual(check.compare("1,234,567.89", "1234567,89", "en"), [])
         self.assertEqual(check.compare("1.234,567", "1234.567", "tr"), [])

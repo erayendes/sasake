@@ -39,6 +39,11 @@ class Readability(unittest.TestCase):
         self.assertAlmostEqual(check.readability([EN], "en"), 76.89, delta=1)
         self.assertEqual(self.cli("en.md"), "Readability (en): 77\n")
 
+    def test_adjacent_turkish_vowels_and_english_silent_e(self):
+        self.assertEqual(check.readability(["Saat kaç?"], "tr"), round(198.825 - 40.175 * 3 / 2 - 2.61 * 2))
+        self.assertEqual(check.readability(["Save the file."], "en"), round(206.835 - 1.015 * 3 - 84.6))
+        self.assertEqual(check.readability(["Make a table."], "en"), round(206.835 - 1.015 * 3 - 84.6 * 4 / 3))
+
     def test_atesman(self):
         # 3+2 and 3+4+2 syllables. 198.825 - 40.175 * 14/5 - 2.610 * 5/2 = 79.81.
         self.assertAlmostEqual(check.readability([TR], "tr"), 79.81, delta=1)

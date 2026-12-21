@@ -10,6 +10,19 @@ From this release on, flags and the `--format json` output stay backward compati
 - The new `store` pack flags ranking claims such as "#1" or "best app" in store text, and a price or "free" in the name or subtitle.
 - `npx sasake lsp` shows scan flags in your editor. `editors/neovim.lua` sets it up for Neovim 0.11 or later, and `editors/vscode.md` explains how to use it with a generic LSP client in VS Code.
 - `schema/scan.json` describes the `--format json` output, and the tests check real output against it.
+- `npx sasake check` runs the word check and the scan without a path to `check.py`. `npx sasake check-msg` tests a commit message before you commit.
+- The commit gate is stricter. A `Word choice` block with nothing under it fails, and so does a `Cold read` line that says "pending", "TBD" or a score above 50. The hint in the gate names `npx sasake check` when the skill is not installed.
+- With `strict`, the GitHub Action fails when the scan cannot run, for example when `lang` is missing.
+- The packs check more patterns, from stop-slop, humanizer, write-good, proselint, yontu, turkish-anti-ai-skill and turkish-humanizer. Examples are "doesn't just", "Oops! Something went wrong", "kalmadık", an unnamed "Araştırmalar", wrong suffixes after an apostrophe and English punctuation in Turkish.
+- `--kind ui` flags an error message that is only a code, such as "Error 403". `--kind store` flags a description that opens with "Welcome to", and "app" or "free" as a term of its own in the keywords field.
+- `references/store.md` names the official page behind each field limit. `references/ui-copy.md` adds tone and length targets and three kinds of empty state. In a cold read, findings you rejected in one round do not come back in the next.
+- A long list sentence no longer gets a mark on its own unless it is one and a half times the word limit.
+- `--trends` adds Google Trends interest for `--region`. `--volume` can use Ahrefs or Semrush as well as DataForSEO.
+- A glossary CSV can have one column per language, with `forbidden` and `casesensitive` columns. TBX 3 files work too.
+- `--compare` now checks times, units and large numbers, and reports two numbers that swap places in one sentence as an error.
+- The language server offers quick fixes and reloads `.sasake.json` when it changes. `<!-- sasake-ignore-next-line -->` keeps the next line out of the scan. `editors/other-editors.md` covers Helix, Sublime Text and Emacs.
+- The MCP server has a fifth tool, `fix_text`, and `explain_pattern` explains every built-in label.
+- The README shows a quick start, lists the limits of Datamuse, the TDK lookup and Google Trends, and credits the projects sasake took ideas from.
 
 ### Moving from 0.x
 

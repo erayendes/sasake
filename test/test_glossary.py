@@ -17,7 +17,7 @@ import check  # noqa: E402
 
 class WordTests(unittest.TestCase):
     def setUp(self):
-        tmp = tempfile.TemporaryDirectory(dir=".")
+        tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name).resolve()
         (self.root / ".git").mkdir()
@@ -30,6 +30,8 @@ class WordTests(unittest.TestCase):
         self.start(patch.object(check, "suggestions", return_value={}))
         self.urlopen = self.start(patch("urllib.request.urlopen"))
         self.start(patch.dict(os.environ))
+        os.environ.pop("AHREFS_API_KEY", None)
+        os.environ.pop("SEMRUSH_API_KEY", None)
         os.environ.pop("DATAFORSEO_LOGIN", None)
         os.environ.pop("DATAFORSEO_PASSWORD", None)
 
@@ -88,6 +90,44 @@ class WordTests(unittest.TestCase):
                 self.glossary(name, content)
                 self.assertIn(name, self.cli("--offline", "site", code=2))
         self.urlopen.assert_not_called()
+
+    def test_volume_alternative_credentials_and_failures(self):
+        os.environ.update(AHREFS_API_KEY="ah-test", SEMRUSH_API_KEY="sem-test")
+        args = ("--lang", "en", "--region", "ca", "site")
+        self.cli(*args)
+        self.cli("--volume", "--offline", *args)
+        self.urlopen.assert_not_called()
+        read = self.urlopen.return_value.__enter__.return_value.read
+        read.side_effect = [b'{"keywords":[{"keyword":"site","volume":305}]}',
+                            b"Keyword;Search Volume\r\nsite;180", b"ERROR"]
+        self.assertIn("volume 305", self.cli("--volume", *args))
+        req = self.urlopen.call_args.args[0]
+        self.assertIn("country=ca", req.full_url)
+        self.assertEqual(req.get_header("Authorization"), "Bearer ah-test")
+        del os.environ["AHREFS_API_KEY"]
+        self.assertIn("volume 180", self.cli("--volume", *args))
+        self.assertIn("database=ca", self.urlopen.call_args.args[0].full_url)
+        self.assertIn("volume -", self.cli("--volume", "--lang", "en", "draft"))
+        self.assertEqual(self.urlopen.call_count, 3)
+
+    def test_forbidden_term_is_never_recommended(self):
+        self.glossary("terms.csv", "description,forbidden,casesensitive,en,tr\n,true,true,web,platform")
+        self.assertIn('forbids "platform"', self.cli("--offline", "platform"))
+        self.assertNotIn("! glossary", self.cli("--offline", "Platform"))
+
+    def test_locale_columns_and_tbx3(self):
+        for name, data in [
+            ("local.csv", "term;description;en;tr_TR;tr_TR_description\npage;;page;site;örnek"),
+            ("terms.csv", "description,forbidden,en,tr\n,false,page,site\n,true,web,platform"),
+            ("new.tbx", '<tbx><conceptEntry><langSec xml:lang="tr"><termSec><term>site</term>'
+                        '</termSec></langSec></conceptEntry></tbx>'),
+        ]:
+            with self.subTest(name=name):
+                self.glossary(name, data)
+                output = self.cli("--offline", "platform|site")
+                self.assertIn('uses "site"', output)
+                self.assertNotIn('uses "platform"', output)
+                self.assertNotIn('uses "site"', self.cli("--offline", "--lang", "en", "platform|site"))
 
     def test_volume_requires_flag_both_keys_and_online_mode(self):
         args = ("--lang", "en", "platform|site")

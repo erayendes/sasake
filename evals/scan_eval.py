@@ -17,7 +17,22 @@ def load(path):
     data = check.read_json(path)
     if not isinstance(data, dict) or data.get("version") != 1 or not isinstance(data.get("cases"), list):
         raise ValueError(f"{path}: expected version 1 and a list of cases")
+    ids, splits = set(), {}
     for case in data["cases"]:
+        if not isinstance(case, dict) or not isinstance(case.get("id"), str) or not case["id"].strip():
+            raise ValueError(f"{path}: every case needs an id")
+        if case["id"] in ids:
+            raise ValueError(f"{path}: duplicate id {case['id']}")
+        ids.add(case["id"])
+        if "limit" not in data:
+            if case.get("split") not in ("test", "tune") or not isinstance(case.get("input"), str):
+                raise ValueError(f"{path}: invalid split or input in {case['id']}")
+            key = case["lang"], " ".join(case["input"].split())
+            if splits.setdefault(key, case["split"]) != case["split"]:
+                raise ValueError(f"{path}: test input also appears in tune ({case['id']})")
+            for field in ("expected", "keep"):
+                if not isinstance(case.get(field), list) or not all(isinstance(x, str) and x.strip() for x in case[field]):
+                    raise ValueError(f"{path}: expected a {field} list in {case['id']}")
         if case["lang"] not in ("en", "tr") or case["kind"] not in check.KIND_PROFILES:
             raise ValueError(f"{path}: invalid language or kind in {case['id']}")
     return data

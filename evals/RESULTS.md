@@ -6,11 +6,24 @@ Each entry has a date, the sasake version and the exact model names. Add new ent
 
 From `evals/scan_eval.py` on `evals.json` (32 English and 32 Turkish cases, 22 `tune` and 10 `test` in each language) and `adversarial.json` (27 English and 27 Turkish texts). It is free and gives the same numbers on every run, so CI can run it on every push and pull request.
 
-The false-alarm limit is **0.10**: the eval fails when more than 10% of the adversarial texts get any mark.
+The standalone runner uses the 10% limit set in `adversarial.json`. The repository tests require zero false alarms, 100% precision and at least the recall shown below for each split.
+
+### 2026-12-22, sasake 1.0.0, after the source review
+
+| Lang | Split | Cases | Recall | Precision |
+|---|---|---:|---:|---:|
+| en | tune | 22 | 100.0% (36/36) | 100.0% (36/36) |
+| en | test | 10 | 100.0% (18/18) | 100.0% (18/18) |
+| tr | tune | 22 | 100.0% (36/36) | 100.0% (36/36) |
+| tr | test | 10 | 100.0% (22/22) | 100.0% (22/22) |
+
+None of the 54 clean texts got a mark. The new rules came from the sources listed in `references/sentences.md`, and they catch the four shapes the 0.7.0 run missed. The people and agents who wrote them could see the `test` cases, so these are no longer a clean held-out set. Expect lower recall on new text.
+
+As a check on human writing, the scan read 26 English READMEs and guides from Vale, git-cliff, Harper, commitlint, alex, write-good and proselint. The rules before this review marked 53 paragraphs, and the current rules mark 52. Most of these marks are dashes and long list sentences, so the new rules did not add noise on human text.
 
 ### 2026-12-21, sasake 1.0.0
 
-The same numbers as 0.7.0 below: moving the rules into packs changed no result. en test recall 88.9% (16/18), tr test 90.9% (20/22), tune 100% in both, precision 100% everywhere, false alarms 0 of 54.
+The offline release check reproduced the 0.7.0 results. Test recall was 88.9% in English (16/18) and 90.9% in Turkish (20/22). Both tuning sets scored 36/36. Precision was 100% in all four groups. None of the 54 clean examples triggered a warning.
 
 ### 2026-12-21, sasake 0.7.0
 
@@ -29,6 +42,12 @@ The same numbers as 0.7.0 below: moving the rules into packs changed no result. 
 The `tune` cases were written next to the patterns, so 100% there says little. The `test` cases include four shapes the scan does not know yet ("doesn't just", "Oops! Something went wrong", "kalmadık", an unnamed "Araştırmalar"); they are the misses. The adversarial texts were written for this set by the maintainers' agents, not taken from published human writing, so the false-alarm rate is a floor, not a promise.
 
 Command: `SASAKE_TELEMETRY=0 uv run -q --no-project --python 3.12 python evals/scan_eval.py`
+
+## How to read new comparison runs
+
+The input table gives scanner recall and precision. Each case counts once, and only if it has a result. The paired table includes a case for a model only when both rewrites succeeded. It reports the share of rewrites with at least one added fact or missing required fact. Damage counts those rewrites and any that added a new scan label. Each text counts once. A warning alone needs review. These checks cannot establish that readers preferred one rewrite.
+
+The historical runs below predate paired reporting and the revised syllable and fact checks. The release check made no model calls. No saved rewrites were available in this checkout to rescore.
 
 ## Model comparison
 

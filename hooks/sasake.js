@@ -21,7 +21,9 @@ function getTelemetry() {
 
 const ROOT = process.env.CLAUDE_PLUGIN_ROOT || path.resolve(__dirname, '..');
 const CHECK = path.join(ROOT, 'skills', 'sasake', 'scripts', 'check.py');
-const HOW = `Use the sasake skill: check the key words in that language with \`uv run -q "${CHECK}" --lang <code> "a|b"\` (add --store <country> for App Store text), use the most common form, write each sentence again from its meaning instead of swapping words, mark machine-like patterns with \`--scan <file>\`, after a rewrite compare the old and new text with \`--compare OLD NEW\` (fix every error), have a fresh reader that never saw the draft read the final text (cold read), and put a "Word choice (<lang>):" block and a "Cold read (<lang>): <reader>, <N> round(s), PASSED|FAILED, <score>/50" line in the commit body.`;
+// The command a person or agent can run. A hook copied into .git/hooks has no check.py beside it.
+const CHECK_CMD = fs.existsSync(CHECK) ? `uv run -q "${CHECK}"` : 'npx sasake check';
+const HOW = `Use the sasake skill: check the key words in that language with \`${CHECK_CMD} --lang <code> "a|b"\` (add --store <country> for App Store text), use the most common form, write each sentence again from its meaning instead of swapping words, mark machine-like patterns with \`--scan <file>\`, after a rewrite compare the old and new text with \`--compare OLD NEW\` (fix every error), have a fresh reader that never saw the draft read the final text (cold read), and put a "Word choice (<lang>):" block and a "Cold read (<lang>): <reader>, <N> round(s), PASSED|FAILED, <score>/50" line in the commit body.`;
 
 // Paths end users read. Matched against a lower-cased, forward-slash path.
 const SPECIFIC_USER_FACING = [
@@ -193,7 +195,17 @@ const PASS_SCORE = 35;
 const upper = (s) => String(s || '').normalize('NFC').replace(/İ/g, 'I').replace(/ı/g, 'i').toUpperCase();
 const WORD_LINE_RE = /^\s*(?:WORD CHOICE|KELIME SEÇIMI|KELIME SECIMI)(?:\s*\([^):\n]*\))?\s*:/;
 const READ_LINE_RE = /^[ \t]*(?:COLD READ|SOĞUK OKUMA|SOGUK OKUMA)(?:\s*\([^):\n]*\))?\s*:\s*\S/;
-const hasWordNote = (msg) => String(msg || '').split(/\r?\n/).some((l) => WORD_LINE_RE.test(upper(l)));
+// A Word choice header counts only with content: text after its colon, or a non-empty line under it.
+function hasWordNote(msg) {
+  const lines = String(msg || '').split(/\r?\n/);
+  const heads = lines.map((l, i) => (WORD_LINE_RE.test(upper(l)) ? i : -1)).filter((i) => i >= 0);
+  const filled = (i) => {
+    if (lines[i].slice(lines[i].indexOf(':') + 1).trim()) return true;
+    const next = lines[i + 1] || '';
+    return next.trim() !== '' && !WORD_LINE_RE.test(upper(next)) && !READ_LINE_RE.test(upper(next));
+  };
+  return heads.length > 0 && heads.every(filled);
+}
 const hasReadNote = (msg) => String(msg || '').split(/\r?\n/).some((l) => READ_LINE_RE.test(upper(l)));
 // The notes a commit that changes user-facing text still lacks.
 const missing = (msg) => [!hasWordNote(msg) && '"Word choice (<lang>):" block', !hasReadNote(msg) && '"Cold read (<lang>):" line'].filter(Boolean);
@@ -201,6 +213,8 @@ const missing = (msg) => [!hasWordNote(msg) && '"Word choice (<lang>):" block', 
 // Cold read result lines. New form: "Cold read (<lang>): <reader>, <N> round(s), PASSED|FAILED, <score>/50",
 // or "Cold read (<lang>): none (<why>)". Turkish: "Soğuk okuma (tr): ..., GEÇTİ|KALDI, 41/50", "yok (<why>)".
 // A line without PASSED/FAILED is the old free form: it still passes, so 0.4.0 commits stay valid.
+// A line that only promises a cold read: "pending", "TODO", "not run yet", "-", "yapılmadı".
+const PLACEHOLDER = /^(?:[-–—.…?\s]*|(?:pending|todo|tbd|later|skipped|missing|not (?:yet )?(?:run|done)|n\/a|beklemede|yapılmadı|yapılacak|sonra)(?=$|[\s,.;:(]).*)$/i;
 const isFailedField = (f) => /^(?:FAILED|KALDI)(?:$|\s|\(|:)/.test(f);
 const isPassedField = (f) => /^(?:PASSED|GEÇTI|GECTI)(?:$|\s|\(|:)/.test(f);
 
@@ -215,9 +229,11 @@ function coldReads(msg) {
     const rest = line.slice(colon + 1).trim();
     // Quotes and end marks are trimmed: with -m "...", the last field may carry the closing quote.
     const fields = rest.split(',').map((f) => upper(f.replace(/^[\s"'`.;]+|[\s"'`.;]+$/g, '')));
-    const score = (rest.match(/(?:^|[\s,(])(\d{1,2})\s*\/\s*50\b/) || [])[1];
+    const score = (rest.match(/(?:^|[\s,(])(\d{1,3})\s*\/\s*50\b/) || [])[1];
     const read = { line, lang, state: 'legacy', score: score === undefined ? null : Number(score), why: null };
     if (/^(none|yok)\b/i.test(rest)) read.state = 'none';
+    else if (PLACEHOLDER.test(rest)) { read.state = 'failed'; read.why = 'it is a placeholder, not a result'; }
+    else if (read.score !== null && (read.score < 1 || read.score > 50)) { read.state = 'failed'; read.why = `${read.score}/50 is not a score out of 50`; }
     else if (fields.some(isFailedField)) { read.state = 'failed'; read.why = 'it says FAILED'; }
     else if (fields.some(isPassedField)) {
       read.state = 'passed';
@@ -389,7 +405,10 @@ function mcpWriteReason(tool, ti) {
   const limits = storeLimits();
   const byStore = new Map();
   for (const r of limits) byStore.set(r.store, [...(byStore.get(r.store) || []), `${r.field} ${r.limit} ${r.unit}`]);
-  const found = textFields(ti).map(({ key, text }) => {
+  // {field: "whatsNew", value: "..."} (App Store Connect MCP): the value is that field's text.
+  const named = ti && typeof ti.field === 'string' && typeof ti.value === 'string'
+    ? (({ field, value, ...rest }) => ({ ...rest, [field]: value }))(ti) : ti;
+  const found = textFields(named).map(({ key, text }) => {
     const f = fieldFor(key, tool);
     if (!f) return `${key || 'text'}: ${[...text].length} characters`;
     const n = measure(text, f.unit);
@@ -397,13 +416,13 @@ function mcpWriteReason(tool, ti) {
   });
   return [
     `sasake: ${tool} sends text end users read (store fields, What's New, localizations). Confirm only if the agent has shown this evidence for the exact text it sends:`,
-    `  1. A "Word choice (<lang>):" block for its key words, one block per language, from uv run -q "${CHECK}" --lang <code> --store <country> "a|b" (--play <country> for Google Play). Example:`,
+    `  1. A "Word choice (<lang>):" block for its key words, one block per language, from ${CHECK_CMD} --lang <code> --store <country> "a|b" (--play <country> for Google Play). Example:`,
     '     Word choice (en):',
     '     - utilize → use (3.75 → 5.81)',
     '  2. Each field within its limit (references/store.md):',
     ...[...byStore].map(([store, list]) => `     ${store}: ${list.join(', ')}`),
     ...(found.length ? ['     In this call:', ...found.slice(0, 12).map((l) => `     - ${l}`)] : []),
-    `  3. The store scan on that text: save each field to a file named like the fastlane file (subtitle.txt, release_notes.txt) and run uv run -q "${CHECK}" --lang <code> --kind store --scan <files>. Fix every field over its limit.`,
+    `  3. The store scan on that text: save each field to a file named like the fastlane file (subtitle.txt, release_notes.txt) and run ${CHECK_CMD} --lang <code> --kind store --scan <files>. Fix every field over its limit.`,
     `  4. A cold read by a fresh reader, with its line: ${READ_EXAMPLE}`,
     'Nothing is committed for text sent this way, so the agent gives these lines to the user here. If they are missing, decline and ask the agent for them.',
   ].join('\n');
@@ -656,7 +675,7 @@ function missingNote(hits, lacks, failed = []) {
   const noRead = lacks.some((l) => /Cold read/.test(l));
   const steps = [];
   if (noWord) {
-    steps.push(`Check the key words in that language: uv run -q "${CHECK}" --lang <code> "a|b" (add --store <country> for App Store text). Use the most common form, and write each sentence again from its meaning.`);
+    steps.push(`Check the key words in that language: ${CHECK_CMD} --lang <code> "a|b" (add --store <country> for App Store text). Use the most common form, and write each sentence again from its meaning.`);
     steps.push('Add a "Word choice (<lang>):" block to the commit message body (with -F, in that file), one line per word you chose. Example:\n     Word choice (en):\n     - utilize → use (3.75 → 5.81)');
   }
   if (noRead) {
@@ -808,19 +827,21 @@ function ciScan(root, files, strict) {
   const present = files.filter((f) => fs.existsSync(path.join(root, f)));
   if (!present.length) return 0;
   const lang = configLang(root);
+  // With strict on, a scan that cannot run is a failure, not a pass.
+  const level = strict ? 'error' : 'notice';
   if (!lang) {
-    out(`::notice title=sasake::The sentence scan was skipped: ${CONFIG} has no "lang". Add one, for example {"lang": "en"}, to scan the changed files.`);
-    return 0;
+    out(`::${level} title=sasake::The sentence scan was skipped: ${CONFIG} has no "lang". Add one, for example {"lang": "en"}, to scan the changed files.`);
+    return strict ? 1 : 0;
   }
   if (!hasUv()) {
-    out('::notice title=sasake::The sentence scan was skipped: uv is not on PATH.');
-    return 0;
+    out(`::${level} title=sasake::The sentence scan was skipped: uv is not on PATH.`);
+    return strict ? 1 : 0;
   }
   const args = ['run', '-q', CHECK, '--lang', lang, '--format', 'github', ...(strict ? ['--strict'] : []), '--scan', ...present];
   const r = spawnSync('uv', args, { cwd: root, stdio: ['ignore', 'inherit', 'inherit'] });
   if (r.status === 0) return 0;
   if (r.status === 1 && strict) return 1;
-  out(`::warning title=sasake::The sentence scan could not run (exit ${r.status === null ? r.signal : r.status}). Run it locally: uv run -q check.py --lang ${lang} --scan <file>`);
+  out(`::warning title=sasake::The sentence scan could not run (exit ${r.status === null ? r.signal : r.status}). Run it locally: npx sasake check --lang ${lang} --scan <file>`);
   return strict ? 1 : 0;
 }
 
@@ -913,7 +934,7 @@ function commentBody(report) {
   });
   const steps = [];
   if (noWord) {
-    steps.push('Check the key words in that language: `uv run -q check.py --lang <code> "a|b"`. Add `--store <country>` for App Store text. Use the most common form.');
+    steps.push('Check the key words in that language: `npx sasake check --lang <code> "a|b"`. Add `--store <country>` for App Store text. Use the most common form.');
     steps.push('Add a `Word choice (<lang>):` block to the commit message body, one line per word you chose, for example `- utilize → use (3.75 → 5.81)`.');
   }
   if (noRead) {

@@ -100,14 +100,29 @@ function gitHook() {
   console.log(`installed      commit-msg hook  ${file}`);
 }
 
-function serve(mode) {
+function checkPy(args, name) {
   try {
-    execFileSync('uv', ['run', '-q', path.join(SKILL, 'scripts', 'check.py'), `--${mode}`], { stdio: 'inherit' });
+    execFileSync('uv', ['run', '-q', path.join(SKILL, 'scripts', 'check.py'), ...args], { stdio: 'inherit' });
   } catch (error) {
-    if (error.code === 'ENOENT') console.error(`sasake ${mode} requires uv. Install uv and add it to PATH.`);
+    if (error.code === 'ENOENT') console.error(`sasake ${name} requires uv. Install uv and add it to PATH: https://docs.astral.sh/uv/`);
     else if (error.code) console.error(error.message);
     process.exitCode = error.status || 1;
   }
+}
+
+// The commit gate on a message before the commit is made: from FILE, or from stdin.
+function checkMsg() {
+  const { commitMsg } = require(path.join(ROOT, 'hooks', 'sasake.js'));
+  const file = argv.slice(argv.indexOf('check-msg') + 1).find((a) => !a.startsWith('-'));
+  let msgFile = file;
+  if (!msgFile) {
+    msgFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sasake-msg-')), 'MSG');
+    fs.writeFileSync(msgFile, fs.readFileSync(0, 'utf8'));
+  }
+  const why = commitMsg(msgFile);
+  if (!file) fs.rmSync(path.dirname(msgFile), { recursive: true, force: true });
+  if (why) { console.error(why); process.exit(1); }
+  console.log('sasake: this message passes the commit gate for the staged files.');
 }
 
 function help() {
@@ -115,6 +130,9 @@ function help() {
 
   npx sasake install [--only claude,codex,antigravity,gemini,cursor,agents] [--all] [--dry-run]
       copy the skill into each agent found (skill only, no hooks)
+  npx sasake check ...    run check.py: word evidence, --scan, --compare, --fix (see --help; requires uv)
+  npx sasake check-msg [FILE]
+                          check a commit message (FILE, or stdin) against the staged files before committing
   npx sasake git-hook     add the commit gate to this repo as a git commit-msg hook (any agent)
   npx sasake mcp          serve the four text and word tools over stdio (requires uv)
   npx sasake lsp          send editor diagnostics over stdio (requires uv)
@@ -124,4 +142,10 @@ function help() {
 Claude Code and Codex: install the plugin instead, it brings the hooks (see README).`);
 }
 
-(({ install, uninstall, where, mcp: () => serve('mcp'), lsp: () => serve('lsp'), 'git-hook': gitHook })[cmd] || help)();
+const COMMANDS = {
+  install, uninstall, where, 'git-hook': gitHook, 'check-msg': checkMsg,
+  check: () => checkPy(argv.slice(argv.indexOf('check') + 1), 'check'),
+  mcp: () => checkPy(['--mcp'], 'mcp'),
+  lsp: () => checkPy(['--lsp'], 'lsp'),
+};
+(COMMANDS[cmd] || help)();

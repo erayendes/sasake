@@ -22,7 +22,7 @@ The word check measures one word at a time. A sentence made of common words can 
 | Trailing pile-on | a full claim, a comma, then an -ing clause or more benefits / …, …arak | Ban | End at the claim; a new fact gets its own sentence |
 | Question, then answer | The result? … / Sonuç mu? … | Ban (FAQ questions are fine) | Keep only the answer |
 | Colon reveal | The best part: … / En güzeli: … | Ban | Write a plain sentence |
-| Dash as a pause | — | Ban in short text, 1-2 per page | Period, comma or parentheses |
+| Dash as a pause | — / -- | Ban (in short text, 1-2 per page; Cap for --) | Period, comma or parentheses |
 | Empty opener or frame | in today's … world; whether you're X or Y; when it comes to / günümüzün … dünyasında; … söz konusu olduğunda | Ban | Start with the subject |
 | Tidy closer | a quotable last line that could close any page | Ban | End on a fact or the action |
 | Dodging "is" and "has" | serves as, boasts / olarak hizmet verir, -e sahiptir | Cap | Use is/has, or the real verb |
@@ -39,11 +39,15 @@ The word check measures one word at a time. A sentence made of common words can 
 | Mixed quotes | ’ next to ' in one paragraph; "…” or “…" | Ban | Use one quote style for the whole file |
 | Decorative bold | **bold** on two or more lowercase words in one sentence | Ban | Bold only what the reader must not miss, or nothing |
 | Passive voice | is/was/been + past participle: your files are uploaded | Cap | Name who does it: the app uploads your files |
-| Filler word | just, really, actually, basically, simply, literally | Cap | Delete it; keep it only if the meaning changes |
+| Filler word | just, really, actually, basically, simply, literally, extremely, quite, significantly; Importantly, | Cap | Delete it; keep it only if the meaning changes |
 | "There is/are" opening | There are three ways to… | Cap | Start with the subject: You can … in three ways |
+| Starts with so | So let's look at… / So, here is… | Cap | Drop So or join with the previous sentence |
+| Repeated word | the the, to to / ve ve, ama ama | Ban | Delete the duplicated word |
+| Meaningless link text | Click here, Tap here, Read more, Learn more / Buraya tıklayın, Daha fazla öğren | Ban (readme, docs, ui) | Name where the link goes |
 | Padded phrase | in order to, due to the fact that, at this point in time, prior to, has the ability to, a wide range of | Ban (Cap: in order to, prior to, a wide range of) | The short form: to, because, now, before, can |
 | Paired benefits | Sadece … yapmakla kalmaz, … | Ban | State both actions directly |
 | Formal present | -mektedir, -maktadır, bulunmaktadır | Cap (and a whole-file warning above 30% of sentences) | Use the ordinary present tense or var |
+| Repeated formal ending | Three sentences in a row ending in -mIştIr | Cap | Use plain past (-DI) or vary sentence endings |
 | Padded existence | mevcut olan, mevcuttur | Cap | Drop olan or use var |
 | Repeated copula | hızlıdır ve güvenlidir | Cap | Keep the ending on the last adjective |
 | Institutional passive | ekibimiz tarafından, tarafımızca | Cap | Name the actor and use an active verb |
@@ -62,15 +66,21 @@ The word check measures one word at a time. A sentence made of common words can 
 | Translated question | Kim açtı, kim sildi görün | Cap | Use kimin … yaptığını |
 | Version order | Sürüm 3.2 ile … | Cap | Put the version number first |
 | Translated sharing instruction | WhatsApp'ta gönderin | Cap | Use the case required by the action |
-| English punctuation | …, ve … / %8.5 | Cap | Use Turkish conjunction and decimal conventions |
+| English punctuation | …, ve … / %8.5 / 14:30 / 25% / 2024–2026 / 1,500 kişi | Cap | Use Turkish conjunction, time (14.30), hyphen and decimal conventions |
 | Announced emphasis | Şunu belirtmek gerekir ki … | Ban | State the fact directly |
 | Padded transition | bu bağlamda, buna ek olarak | Cap | Keep the link only when it adds meaning |
 | Inflated emphasis | son derece, oldukça önemli | Cap | Give the measure or consequence |
-| De/da attached | yada, hemde, yinede, genede, dahada, hiçde | Ban | Write the conjunction apart: ya da, hem de, yine de |
-| Suffix written apart | Ankara' da, Drive’ dan, Ali' ye | Ban | Join the suffix to the apostrophe: Ankara'da |
+| De/da attached | yada, hemde, yinede, bilede, Bende geldim, Ankara'dada, gelecekde | Ban | Write the conjunction apart: ya da, hem de, yine de, ben de |
+| Suffix written apart | Ankara' da, Drive’ dan, Ali' ye, sayesin de | Ban | Join the suffix to the apostrophe: Ankara'da, sayesinde |
+| Wrong suffix after apostrophe | 2024'de, 13.00'da, cache'ı, GitHub'de | Ban | Match the suffix to how the number, time or word sounds in Turkish |
 | Te/ta written apart | kitap ta, sepet te (not ta ki, ta kendisi, ta baştan) | Ban | Attach the locative (kitapta) or write the conjunction as da/de (kitap da) |
-| Ki attached | biliyorumki, dediki, gittiki, demekki, umarımki, öyleki | Ban | Write the conjunction apart: biliyorum ki; the suffix stays attached (evdeki, yarınki, benimki) |
-| Question particle attached | gelecekmi, bitiyormu, doğrumu, varmı, eminmisiniz | Ban | Write mi/mı/mu/mü apart: gelecek mi, emin misiniz |
+| Ki attached | biliyorumki, geldimki, dediki, demekki, umarımki, öyleki | Ban | Write the conjunction apart: biliyorum ki; the suffix stays attached (evdeki, yarınki, benimki) |
+| Ki written apart | evde ki, Ankara'da ki, bugün ki, oysa ki, madem ki | Ban | Attach suffix -ki (evdeki) and fixed conjunctions (oysaki, mademki, hâlbuki) |
+| Wrong -ki spelling | dünki, bugünki, öbürki | Ban | Round the vowel on these three: dünkü, bugünkü, öbürkü |
+| Question particle attached | gelecekmi, geldimi?, olmazmı?, gördünmü?, varmı, eminmisiniz | Ban | Write mi/mı/mu/mü apart: gelecek mi, geldi mi?, emin misiniz |
+| Question particle split | gelecek mi sin, uygun mu dur | Ban | Join personal and copula endings to mi/mı/mu/mü: gelecek misin |
+| Wrong question particle | Okul mi?, Doğru mi?, Var mu? | Ban | Match the vowel to the preceding word: Okul mu?, Var mı? |
+| TDK spelling | herşey, birşey, bir çok, farkettim, işbirliği, döküman | Ban | Follow TDK spelling: her şey, birçok, fark ettim, iş birliği, doküman |
 
 The shapes are signs, not a full list. A sentence that matches none of them can still be wrong; the steps below catch the rest.
 
@@ -103,10 +113,13 @@ The scan reads the rows above from packs: the English rows from [packs/en.py](..
 Rewritten in our own words from:
 - the `copywriting` skill's `references/ai-tells.md` in [marketingskills](https://github.com/coreyhaines31/marketingskills) (MIT)
 - Wikipedia, [Signs of AI writing](https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing)
-- [turkish-anti-ai-skill](https://github.com/yucezerey/turkish-anti-ai-skill) (MIT): Turkish syntax, morphology, translated idioms and register
-- [write-good](https://github.com/btford/write-good) (MIT): flagging passive voice, filler words and "There is/are" openings one by one
-- [proselint](https://github.com/amperser/proselint) (BSD-3-Clause): a list of wordy phrases with shorter forms
-- [humanizer](https://github.com/blader/humanizer) (MIT): chatbot leftovers, text that describes itself, and the weak-pattern rule
+- [turkish-anti-ai-skill](https://github.com/yucezerey/turkish-anti-ai-skill) (MIT): Turkish syntax, morphology, translated idioms, TDK suffixes and `-mAktAdIr` density
+- [turkish-humanizer](https://github.com/deligoez/skills) (MIT): bureaucratic light verbs, `-mış olan` chains, manner adverb calques and register rules
+- [yontu](https://github.com/senrecep/yontu) (MIT): Turkish TDK rules for `de/da`, `ki`, `mi` and apostrophe suffixes, plus discourse patterns
+- [write-good](https://github.com/btford/write-good) (MIT): passive voice, filler words, "There is/are" openings, repeated adjacent words and "So" starters
+- [proselint](https://github.com/amperser/proselint) (BSD-3-Clause): redundant phrases, commercialese, uncomparables and hedging with shorter forms
+- [humanizer](https://github.com/blader/humanizer) (MIT): chatbot leftovers, text that describes itself, shallow `-ing` tails, copula avoidance and the weak-pattern rule
+- [stop-slop](https://github.com/hardikpandya/stop-slop) (MIT): split contrast shapes, throat-clearing openers, business jargon and false agency
 - Türk Dil Kurumu, [Yazım Kılavuzu](https://yazim.tdk.gov.tr/index.html): the spelling rules for de/da, ki and mi; rows written in our own words
-- [unslop](https://github.com/theclaymethod/unslop) (idea only, no code or text taken): sentence length variation as a whole-file sign
-- [alex](https://github.com/get-alex/alex) (MIT, idea only, no list taken): a word list for the `inclusive` pack; every entry and reason is our own
+- [unslop](https://github.com/theclaymethod/unslop) (unlicensed; idea only, without code or text): sentence length variation as a whole-file sign
+- [alex](https://github.com/get-alex/alex) (MIT, idea only; every entry, exclusion and example is our own): categories for the `inclusive` pack

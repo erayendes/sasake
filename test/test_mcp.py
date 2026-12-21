@@ -28,7 +28,7 @@ def call(identifier, name, **args):
 
 class MCPTests(unittest.TestCase):
     def setUp(self):
-        tmp = tempfile.TemporaryDirectory(dir=".")
+        tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         (self.root / ".git").mkdir()
@@ -69,7 +69,7 @@ class MCPTests(unittest.TestCase):
         self.assertTrue(init["serverInfo"]["version"])
         tools = replies[1]["result"]["tools"]
         self.assertCountEqual([tool["name"] for tool in tools],
-                              ["check_words", "scan_text", "compare_texts", "explain_pattern"])
+                              ["check_words", "scan_text", "compare_texts", "explain_pattern", "fix_text"])
         for tool in tools:
             schema = tool["inputSchema"]
             self.assertEqual(schema["type"], "object")
@@ -92,6 +92,38 @@ class MCPTests(unittest.TestCase):
             for _, label, _ in shapes:
                 with self.subTest(label=label):
                     self.assertIn("| Pattern |", check.explain_pattern(label))
+
+    def test_fix_text_and_optional_trends(self):
+        fixed, table = self.exchange(
+            call(1, "fix_text", text="Go  now... `skip  me...`\n> Stay  here..."),
+            call(2, "check_words", lang="en", sets=["read|write"], offline=True, trends=True, region="gb"))
+        self.assertEqual(fixed["result"]["content"][0]["text"], "Go now… `skip  me...`\n> Stay  here...")
+        self.assertIn("trends -", table["result"]["content"][0]["text"])
+
+    def test_server_offline_cannot_be_overridden(self):
+        with patch.object(check, "fetch") as fetch, patch.object(check, "_telemetry_track") as track:
+            reply = check.mcp_response(call(7, "check_words", lang="en", sets=["ink"], offline=False,
+                                            trends=True), offline=True)
+            self.assertIn("trends -", reply["result"]["content"][0]["text"])
+            fetch.assert_not_called()
+            track.assert_not_called()
+
+    def test_every_builtin_label_is_explained(self):
+        labels = {name for pack in check.packs.BUILTINS.values() for name in pack.EXAMPLES}
+        labels |= {check.LONG_SENTENCE, "same rhythm (cv 0.12)", "stock phrase: in order to (try: to)"}
+        missing = [label for label in sorted(labels) if "not found" in check.explain_pattern(label).lower()]
+        self.assertEqual(missing, [])
+
+    def test_explain_scoped_and_project_rules(self):
+        settings = {"rules": [{"name": "internal term", "regex": "placeholder", "lang": "en",
+                               "kind": "ban", "fix": "Use the name from the menu."}]}
+        (self.root / ".sasake.json").write_text(json.dumps(settings))
+        replies = self.exchange(*(call(i, "explain_pattern", label=label) for i, label in enumerate(
+            ["error without cause", "stock phrase: utilize (try: use)", "internal term"])))
+        messages = [r["result"]["content"][0]["text"] for r in replies]
+        self.assertIn("ui", messages[0])
+        self.assertIn("use", messages[1])
+        self.assertIn("Use the name from the menu.", messages[2])
 
     def test_versions(self):
         versions = ["2024-11-05", "2025-06-18", "unknown"]

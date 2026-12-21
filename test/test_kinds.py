@@ -136,10 +136,14 @@ class KindTests(unittest.TestCase):
 
     def test_profile_controls_threshold_and_document_checks(self):
         self.assertEqual(check.file_kind(".git/COMMIT_EDITMSG"), "commit")
-        paragraph = check.Paragraph("Maps, notes, pens, paper.", 1)
+        paragraph = check.Paragraph("Maps, notes, pens, paper and ink.", 1)
         with patch.dict(check.KIND_PROFILES["commit"], max_words=3, rhythm=False, density=False):
             groups = list(check.scan_groups([paragraph], "en", "commit", check.SHAPES))
             self.assertEqual(groups, [(paragraph, {check.LONG_SENTENCE: "ban"})])
+            # Over the limit but under one and a half times it: a weak sign, so alone it is not shown.
+            short = check.Paragraph("Maps, notes, pens, paper.", 1)
+            self.assertEqual(check.find("Maps, notes, pens, paper.", "en", check.SHAPES, "commit"), [(check.LONG_SENTENCE, "cap")])
+            self.assertEqual(list(check.scan_groups([short], "en", "commit", check.SHAPES)), [])
             self.assertEqual(check.doc_marks(["İşlem sürmektedir."] * 6, "tr", "commit"), [])
 
 

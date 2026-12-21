@@ -355,21 +355,26 @@ Also from Strunk: say what is, not what is not. Turkish piles up negatives easil
 
 ## 12. Yazım
 
-TDK spelling of the small words that join or split. `check.py --scan` marks only the forms that are wrong in every reading; "bende", "oda" and "evde ki" need a person to read the sentence.
+TDK spelling of the small words that join or split. `check.py --scan` marks the unambiguous cases automatically (including `bende geldim`, `evde ki`, `geldimi?` and wrong suffixes on numbers or tech terms); true homographs such as `oda` vs `o da` still need a person to read the sentence.
 
 | Yapay | Doğal | Neden |
 |---|---|---|
 | Fotoğraf yada video ekleyin. Hemde ücretsiz. | Fotoğraf ya da video ekleyin. Üstelik ücretsiz. | The conjunction "de/da" is a separate word; "hem de" can usually go. |
+| Bende geldim. Sizde deneyin. | Ben de geldim. Siz de deneyin. | Pronoun + conjunction `de` is separate when the verb agrees with the pronoun. |
 | Biliyorumki süre doldu. | Süre doldu. | Conjunction "ki" is separate ("biliyorum ki"); here the opener can go too. |
-| Evde ki yazıcıyı seçin. | Evdeki yazıcıyı seçin. | Suffix "-ki" stays attached: evdeki, yarınki, benimki. |
-| Silmek istediğinize eminmisiniz? | Silinsin mi? | The question particle "mi" is a separate word; the short form also drops "istediğinize emin". |
+| Oysa ki dosyayı kaydetmiştik. | Oysaki dosyayı kaydetmiştik. | Fixed conjunctions (`oysaki`, `mademki`, `hâlbuki`, `meğerki`) stay joined. |
+| Evde ki yazıcıyı seçin. Dünki sürüm çıktı. | Evdeki yazıcıyı seçin. Dünkü sürüm çıktı. | Suffix "-ki" stays attached; `dünkü`, `bugünkü`, `öbürkü` take a rounded vowel. |
+| Silmek istediğinize eminmisiniz? İşlem oldumu? | Silinsin mi? İşlem bitti mi? | The question particle "mi" is a separate word and matches the previous vowel. |
 | Toplantı Ankara' da. Kitap ta var. | Toplantı Ankara'da. Kitap da var. | A suffix after an apostrophe joins it; "ta/te" is never a word of its own: write "-ta" attached or the conjunction "da". |
+| Toplantı 13.00'da. Yeni cache'ı temizleyin. | Toplantı 13.00'te. Yeni cache'i temizleyin. | Suffixes follow Turkish pronunciation (`on üçte`, `keş-i`). |
 
 ## Sources
 
 Rewritten in our own words from:
 - [turkish-native](https://github.com/oguzhankayan/turkish-native) (MIT): sentence architecture, verb and lexical fit, product UI localization, marketing copy, register.
 - [turkish-anti-ai-skill](https://github.com/yucezerey/turkish-anti-ai-skill) (MIT): AI Türkçesi sözlüğü, sentaks ve morfoloji, register examples, TDK punctuation.
+- [turkish-humanizer](https://github.com/deligoez/skills) (MIT): collocation, copula avoidance and `-mış olan` tells.
+- [yontu](https://github.com/senrecep/yontu) (MIT): TDK `de/da`, `ki`, `mi` spelling rules and discourse tells.
 - [ai-34-languages](https://github.com/fsu-langcomp/ai-34-languages) (MIT-0/CC0): the measured `×N` ratios in section 1.
 - Sections 10 and 11: William Strunk Jr., *The Elements of Style* (1918, public domain), rules 13 and 11, and the idea of the `writing-clearly-and-concisely` skill; the examples are our own.
 

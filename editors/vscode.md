@@ -14,7 +14,7 @@ Set these in the extension's settings:
 | Arguments | `-y`, `sasake`, `lsp` |
 | Languages | `markdown`, `plaintext` |
 
-From a clone of the repository, you can use `uv` as the command with the arguments `run`, `-q`, `<path to the clone>/skills/sasake/scripts/check.py` and `--lsp`.
+From a clone of the repository, set the command to `uv` and the arguments to `run`, `-q`, `<clone>/skills/sasake/scripts/check.py`, `--lsp`.
 
 The names of these settings differ from one extension to the next. Check its README for the exact keys.
 

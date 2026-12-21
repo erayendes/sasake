@@ -9,6 +9,9 @@ or the word is not exclusionary in context:
   A text that names a real branch must keep its real name. Only the master/slave pair is flagged.
 - "blind", "dummy variable", "black hat", "white hat": fixed terms with no swap that keeps the meaning.
 - "postman", "mailman": also product names (Postman, GNU Mailman).
+- "mute", "abort", "kill": normal controls for sound, dialogs and OS processes.
+- Standalone "he", "his", "him": often refers to a named person (Mark updated his profile);
+  only generic role phrases such as "each user ... his" or "he and she" pairs are marked.
 - Turkish "sakat": "sakat oyuncu" and "sakatlık" mean an injured player and an injury.
 - Turkish "kadın doktoru": it means a gynecologist, not a woman doctor.
 - Turkish "kör", "sağır": "kör nokta" is a fixed term, and Deaf people use "sağır" for themselves.
@@ -44,14 +47,42 @@ PHRASES = [
     (r"\bbusiness(?:man|men)\b", "business owner, business people", "cap"),
     (r"\bguys\b", "everyone, you all", "cap"),
     (r"\bladies and gentlemen\b", "everyone", "cap"),
-    (r"\b(?:he\s*/\s*she|she\s*/\s*he|s/he|he or she|she or he|his\s*/\s*her|his or her|him\s*/\s*her|him or her)\b",
+    (r"\b(?:he\s*/\s*she|she\s*/\s*he|s/he|he (?:or|and) she|she (?:or|and) he|his\s*/\s*her|his or her|him\s*/\s*her|him or her)\b",
      "they, their, them", "cap"),
+    (r"\b(?:the|each|every|a|any)\s+(?:user|customer|member|reader|writer|developer|employee|student|owner|person)\b[^.?!]{0,45}\b(?:he|his|him|himself)\b",
+     "they, their, them", "cap"),
+    (r"\bgarbage\s*m[ae]n\b", "garbage collector, sanitation worker", "ban"),
+    (r"\blandlord(?:s)?\b", "owner, proprietor, host", "cap"),
+    (r"\bdelivery\s*m[ae]n\b", "courier, delivery driver", "ban"),
+    (r"\b(?:repair|handy)\s*m[ae]n\b", "technician, maintenance worker", "ban"),
+    (r"\bcamera\s*m[ae]n\b", "camera operator", "ban"),
+    (r"\banchor\s*(?:m[ae]n|wom[ae]n)\b", "anchor, news anchor", "ban"),
+    (r"\bcongress\s*(?:m[ae]n|wom[ae]n)\b", "member of Congress, representative", "ban"),
+    (r"\b(?:stewardess(?:es)?|air\s+hostess(?:es)?)\b", "flight attendant", "ban"),
+    (r"\bwaitress(?:es)?\b", "server", "cap"),
+    (r"\bmiddlem[ae]n\b", "intermediary, broker", "cap"),
+    (r"\b(?:work|crafts)m[ae]n\b", "worker, artisan", "cap"),
+    (r"\bfreshm[ae]n\b", "first-year student, newcomer", "cap"),
+    (r"\blaym[ae]n(?:['’]s)?\b", "non-specialist, everyday", "cap"),
+    (r"\bcleaning\s+(?:lady|ladies|wom[ae]n|m[ae]n)\b", "cleaner", "ban"),
+    (r"\b(?:act|take\s+it|fight|cry)\s+like\s+a\s+man\b|\bman\s+up\b|\bman-to-man\b", "bravely, directly", "ban"),
+    (r"\bladylike\b", "polite, courteous", "ban"),
+    (r"\bman\s+and\s+wife\b|\bhousewi(?:fe|ves)\b|\b(?:brother|sister)hood\b", "couple, homemaker, community", "cap"),
     # English: words that use a disability as an insult or describe people only by it.
     (r"\bsanity[- ]check(?:s|ed|ing)?\b", "quick check", "ban"),
     (r"\bcrippl(?:e|es|ed|ing)\b", "break, slow down, block", "cap"),
     (r"\bhandicapped\b", "disabled, accessible", "ban"),
     (r"\bwheelchair[- ]bound\b|\bconfined to a wheelchair\b", "uses a wheelchair", "ban"),
+    (r"\blearning\s+disabled\b", "person with a learning disability", "ban"),
+    (r"\b(?:mentally\s+)?retarded\b", "", "ban"),
+    (r"\btone[- ]?deaf\b", "insensitive, out of touch", "cap"),
+    (r"\blame\b", "weak, unconvincing", "cap"),
+    (r"\bspecial\s+needs\b", "disabled, needs support", "cap"),
+    (r"\b(?:suffers?|suffering)\s+from\s+(?:autism|depression|anxiety|adhd|dyslexia|blindness|deafness|a\s+disability)\b|\bconfined\s+to\s+bed\b",
+     "has, lives with", "cap"),
+    (r"\bblindly\b", "without checking", "cap"),
     (r"\b(?:crazy|insane)\b", "surprising, very", "cap"),
+    (r"\b(?:obviously|everyone\s+knows|it['’]s\s+obvious\s+that)\b", "", "cap"),
     (r"\bdummy (?:data|text|values?|users?|accounts?|content)\b", "sample, placeholder", "cap"),
     # English: words from rules that kept people out.
     # Only the rule sense; "my grandfather" stays.
@@ -59,12 +90,19 @@ PHRASES = [
 
     # Turkish. [iİ] and [ıI] spell out the Turkish dotted and dotless i, which case folding does not pair.
     # "Bayan" in place of "kadın" treats the word "kadın" as impolite. A title before a name (Bayan Kaya) stays.
-    (r"\bbayan(?:lar\w*|\s+(?-i:[a-zçğıöşü])\w*)", "kadın, kadınlar", "ban"),
+    (r"\bbayan(?:lar\w*|\s+(?:(?-i:[a-zçğıöşü])\w*|(?:kuaför|çalışan|eleman|garson|arkadaş|sekreter|müşteri|üye)\w*))\b",
+     "kadın, kadınlar", "ban"),
     # "Özürlü" calls the person defective; "engelli" is the word in law and in common use.
     (r"\bözürlü\w*", "engelli", "ban"),
+    (r"\bgeri\s*zek[aâ]l[ıi]\w*", "", "ban"),
+    (r"\baptalca\b", "yanlış, gereksiz", "cap"),
     # Job and role names built on "adam" where a neutral form is in common use.
     (r"\bbilim\s+adam\w*", "bilim insanı", "ban"),
     (r"\b[iİ]ş\s*adam\w*", "iş insanı", "cap"),
+    (r"\b(?:devlet|siyaset)\s+adam\w*", "devlet insanı, siyasetçi", "cap"),
+    (r"\bdin\s+adam\w*", "din görevlisi", "cap"),
+    (r"\binsanoğlu\w*", "insanlık, insanlar", "cap"),
+    (r"\b(?:herkes\s+bilir|apaçık\s+ortada)\b", "", "cap"),
     # The English "hostess" is left to the reader.
     (r"\bhostes(?!s)\w*", "kabin memuru", "ban"),
     (r"\badam\s*[/-]\s*(?:gün|saat|ay)\w*|\badam\s+başı\w*", "kişi/gün, kişi başı", "ban"),
@@ -115,6 +153,39 @@ EXAMPLES = {
             'He/she can sign in.',
             'Run sanity-checking.',
             'adam başına 3 saat',
+            'Each user sets his own theme.',
+            'Ask the garbageman to clear the bin.',
+            'The landlord raised the rent.',
+            'Wait for the deliveryman outside.',
+            'Call a repairman to check the lock.',
+            'The cameraman filmed the demo.',
+            'A news anchorman read the note.',
+            'Contact your congressman today.',
+            'Ask the stewardess for water.',
+            'Tip the waitress after dinner.',
+            'Cut out the middleman.',
+            'A skilled craftsman built this.',
+            'Guides for college freshmen.',
+            'Explain it in layman’s terms.',
+            'The cleaning lady comes at five.',
+            'Stop making excuses and man up.',
+            'Keep the tone polite and ladylike.',
+            'A housewife runs the schedule.',
+            'Classes for learning disabled teens.',
+            'Stop using tone-deaf slogans.',
+            'That is a lame excuse.',
+            'Programs for special needs kids.',
+            'People suffering from anxiety.',
+            'Do not copy settings blindly.',
+            'Obviously, every team wants speed.',
+            'İnsanoğlu yüzyıllardır yazar.',
+            'Devlet adamları toplantıya katıldı.',
+            'Din adamları açıklama yaptı.',
+            'Bu yaptığın gerçekten aptalca.',
+            'Herkes bilir ki bu ayar yavaşlar.',
+            'Bayan Çalışan listesini açın.',
+            'Do not call a bug retarded in issue reports.',
+            'Bu uyarıya gerizekalıca bir tepki verdi.',
         ],
         "miss": [
             'Merge your changes into the master branch.',
@@ -138,6 +209,12 @@ EXAMPLES = {
             'Command line.',
             'Germany and Romania.',
             'Listen to the white noise.',
+            'Mark updated his profile.',
+            'The mute button sits next to the volume slider.',
+            'Kill the stalled background worker.',
+            'Abort the upload if you lose signal.',
+            'A blind spot on the map.',
+            'Everyone saw the changelog yesterday.',
         ],
     },
 }

@@ -65,7 +65,7 @@ def project_pack(source, data):
             raise ValueError(f"{where}: fix must be a string")
         try:
             re.compile(rule["regex"], re.I)
-        except (re.error, OverflowError) as error:
+        except (re.error, OverflowError, RecursionError) as error:
             raise ValueError(f"{where}: invalid regex: {error}") from error
         rules.shapes.setdefault(rule["lang"], []).append((rule["regex"], rule["name"], rule["kind"]))
         if rule.get("fix"):
@@ -121,8 +121,8 @@ def load(root, config, rules_file=None):
         files[name] = path
     for name, path in files.items():
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except ValueError as error:
+            data = json.loads(path.read_text(encoding="utf-8-sig"))
+        except (ValueError, RecursionError) as error:
             raise ValueError(f"{path}: {error}") from error
         projects[name] = project_pack(path, data)
     for rules, _ in projects.values():

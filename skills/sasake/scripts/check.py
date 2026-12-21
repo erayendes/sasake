@@ -15,13 +15,16 @@ Separate candidates with '|'. Each row shows how often people use a word.
          n Naver, d DuckDuckGo). Use --engines to override the language defaults.
   store  App Store hint count and examples for --store COUNTRY.
   play   Google Play hint count and examples for --play COUNTRY (two letters).
-  volume worldwide Google Ads search volume with --volume (paid DataForSEO).
-         Requires DATAFORSEO_LOGIN and DATAFORSEO_PASSWORD.
+  trends mean Google Trends interest over 12 months in --region, with --trends.
+         Compare up to five words per set. Scores share a scale only within a set.
+  volume --volume uses one paid source in order of credential availability.
+         DATAFORSEO_LOGIN and DATAFORSEO_PASSWORD (worldwide), AHREFS_API_KEY
+         or SEMRUSH_API_KEY (both use --region).
   tdk    yes if the Turkish dictionary lists the word, no if absent (--lang tr only).
 
 * marks the winner by zipf. A gap under 0.3 is a close call (~). Check the
 meaning first. The script breaks ties by wiki hits, then total sug, then the
-sum of store and play hints, then tdk yes over no. Without zipf, only wiki and sug count.
+sum of store and play hints, then tdk yes over no, then trends. Without zipf, only wiki and sug count.
 
 --suggest WORD [WORD ...] lists related English words from Datamuse, highest
 zipf first. Answers stay in ~/.cache/sasake for 30 days. A failed source shows
@@ -54,6 +57,7 @@ import argparse, base64, csv, difflib, hashlib, json, math, os, platform, re, st
 import xml.etree.ElementTree as ET
 from collections import Counter
 from contextlib import redirect_stdout
+from decimal import Decimal
 from fnmatch import fnmatchcase
 from functools import cache
 from io import StringIO
@@ -86,7 +90,15 @@ REGION = {"en": "us", "tr": "tr", "de": "de", "fr": "fr", "es": "es", "it": "it"
 _last_call = 0.0
 
 
-def fetch(url: str, headers: dict | None = None, data: bytes | None = None) -> bytes | None:
+def _save_cache(key: Path, body: bytes):
+    try:
+        key.parent.mkdir(parents=True, exist_ok=True)
+        key.write_bytes(body)
+    except OSError:
+        pass  # A read-only cache should not discard a successful response.
+
+
+def fetch(url: str, headers: dict | None = None, data: bytes | None = None, *, cacheable: bool = True) -> bytes | None:
     """GET or POST with a 30-day disk cache, a polite delay and one retry on 429/5xx."""
     global _last_call
     digest = hashlib.sha256((url + json.dumps(headers or {})).encode())
@@ -94,7 +106,7 @@ def fetch(url: str, headers: dict | None = None, data: bytes | None = None) -> b
         digest.update(b"\0" + data)
     key = CACHE / digest.hexdigest()
     try:
-        if time.time() - key.stat().st_mtime < TTL:
+        if cacheable and time.time() - key.stat().st_mtime < TTL:
             return key.read_bytes()
     except OSError:
         pass
@@ -105,8 +117,8 @@ def fetch(url: str, headers: dict | None = None, data: bytes | None = None) -> b
             req = urllib.request.Request(url, data=data, headers={"User-Agent": UA, **(headers or {})})
             with urllib.request.urlopen(req, timeout=6) as r:
                 body = r.read()
-            CACHE.mkdir(parents=True, exist_ok=True)
-            key.write_bytes(body)
+            if cacheable:
+                _save_cache(key, body)
             return body
         except urllib.error.HTTPError as e:
             if e.code not in (429, 500, 502, 503) or attempt:
@@ -197,7 +209,10 @@ def play_hints(term: str, lang: str, country: str) -> list[str] | None:
         return None
     try:
         batch = json.loads(body.removeprefix(b")]}'"))
-        hints = json.loads(batch[0][2])[0][0]
+        payload = json.loads(batch[0][2])
+        if payload is None and batch[0][:2] == ["wrb.fr", "IJ4APc"]:
+            return []
+        hints = payload[0][0]
         if isinstance(hints, list) and all(isinstance(h, list) and h and isinstance(h[0], str) for h in hints):
             return [h[0] for h in hints]
     except (ValueError, TypeError, IndexError, KeyError):
@@ -232,11 +247,82 @@ def datamuse_words(word: str, limit: int = 10) -> list[str] | None:
     return None
 
 
-def search_volumes(terms: list[str], lang: str) -> dict[str, int] | None:
+def trends(terms: list[str], region: str) -> dict[str, int]:
+    """A single comparison avoids mixing independently normalized series."""
+    terms = list(dict.fromkeys(terms))
+    if not 1 <= len(terms) <= 5:
+        return {}
+    base = "https://trends.google.com/trends/api/"
+    items = [{"keyword": t, "geo": region.upper(), "time": "today 12-m"} for t in terms]
+    params = {"hl": "en-US", "tz": 0, "req": json.dumps({"comparisonItem": items, "category": 0, "property": ""})}
+    url = base + "explore?" + urllib.parse.urlencode(params)
+    # The widget token is short lived. Cache only the completed comparison.
+    key = CACHE / hashlib.sha256(("trends:" + url).encode()).hexdigest()
+    try:
+        if time.time() - key.stat().st_mtime < TTL:
+            saved = json.loads(key.read_bytes())
+            if isinstance(saved, dict) and set(saved) == set(terms) and all(
+                    type(v) is int and 0 <= v <= 100 for v in saved.values()):
+                return saved
+    except (ValueError, OSError):
+        pass
+
+    def request(endpoint, data=None):
+        body = fetch(endpoint, BROWSER, data, cacheable=False) or b""
+        return json.loads(body.lstrip().removeprefix(b")]}'").lstrip(b", \r\n"))
+
+    try:
+        widgets = request(url, b"")["widgets"]
+        widget = next(w for w in widgets if w["id"] == "TIMESERIES")
+        query = urllib.parse.urlencode({"req": json.dumps(widget["request"]), "token": widget["token"], "tz": 0})
+        series = request(base + "widgetdata/multiline?" + query)["default"]["timelineData"]
+        samples = [row["value"] for row in series if not row.get("isPartial")]
+        if not samples or any(not isinstance(row, list) or len(row) != len(terms)
+                              or any(type(x) is not int or not 0 <= x <= 100 for x in row) for row in samples):
+            return {}
+        result = dict(zip(terms, (round(statistics.mean(col)) for col in zip(*samples))))
+    except (ValueError, KeyError, TypeError, StopIteration, AttributeError):
+        return {}
+    _save_cache(key, json.dumps(result).encode())
+    return result
+
+
+def regional_volumes(terms: list[str], region: str) -> dict[str, int] | None:
+    """Use a single provider. Never charge a second service if the first fails."""
+    ahrefs = os.getenv("AHREFS_API_KEY", "").strip()
+    semrush = os.getenv("SEMRUSH_API_KEY", "").strip()
+    if not (ahrefs or semrush):
+        return None
+    volumes = {}
+    for term in dict.fromkeys(t.lower() for t in terms):
+        try:
+            if ahrefs:
+                if "," in term:  # Commas would request additional keywords.
+                    continue
+                query = urllib.parse.urlencode({"country": region, "keywords": term, "select": "keyword,volume"})
+                body = fetch("https://api.ahrefs.com/v3/keywords-explorer/overview?" + query,
+                             {"Authorization": "Bearer " + ahrefs, "Accept": "application/json"})
+                row = json.loads(body)["keywords"][0]
+                name, count = row["keyword"], row["volume"]
+            else:
+                query = urllib.parse.urlencode({"type": "phrase_this", "database": region, "phrase": term,
+                                                "key": semrush, "export_columns": "Ph,Nq"})
+                body = fetch("https://api.semrush.com/?" + query)
+                reader = csv.DictReader(StringIO((body or b"").decode("utf-8-sig")), delimiter=";")
+                row = next(reader)
+                name, count = row["Keyword"], int(row["Search Volume"])
+            if isinstance(name, str) and name.lower() == term and type(count) is int and count >= 0:
+                volumes[term] = count
+        except (ValueError, TypeError, KeyError, IndexError, StopIteration, csv.Error):
+            continue
+    return volumes
+
+
+def search_volumes(terms: list[str], lang: str, region: str | None = None) -> dict[str, int] | None:
     """None hides the column. Missing values in a requested column display as a dash."""
     login, password = os.getenv("DATAFORSEO_LOGIN"), os.getenv("DATAFORSEO_PASSWORD")
     if not login or not login.strip() or not password or not password.strip():
-        return None
+        return regional_volumes(terms, region or REGION.get(lang, lang))
     auth = base64.b64encode(f"{login}:{password}".encode()).decode("ascii")
     headers = {"Authorization": f"Basic {auth}", "Content-Type": "application/json"}
     url = "https://api.dataforseo.com/v3/keywords_data/google_ads/search_volume/live"
@@ -248,7 +334,7 @@ def search_volumes(terms: list[str], lang: str) -> dict[str, int] | None:
         body = fetch(url, headers, data)
         try:
             for row in json.loads(body)["tasks"][0]["result"]:
-                if isinstance(row["search_volume"], int) and isinstance(row["keyword"], str):
+                if type(row["search_volume"]) is int and row["search_volume"] >= 0 and isinstance(row["keyword"], str):
                     volumes[row["keyword"].lower()] = row["search_volume"]
         except (ValueError, TypeError, KeyError, IndexError):
             continue
@@ -280,7 +366,7 @@ def suggest(words: list[str]) -> None:
 
 
 def pick(rows: list[dict]) -> tuple[str, bool]:
-    """Break close calls by wiki, sug, combined store and play counts, then TDK."""
+    """Break close calls by wiki, sug, combined store and play counts, then TDK and Trends."""
     z = lambda r: r["zipf"] or 0.0
     ranked = sorted(rows, key=z, reverse=True)
     known = all(r["zipf"] is not None for r in rows)
@@ -294,7 +380,7 @@ def pick(rows: list[dict]) -> tuple[str, bool]:
         if not known:
             return counts
         hints = len(r.get("store") or []) + len(r.get("play") or [])
-        return (*counts, hints, r.get("tdk") is True)
+        return (*counts, hints, r.get("tdk") is True, r.get("trends") or 0)
 
     best = max(top, key=evidence)
     return best["term"], True
@@ -360,14 +446,19 @@ class Paragraph(str):
         return paragraph
 
 
+IGNORE_LINE = "<!-- sasake-ignore-next-line -->"
+
+
 def prose_lines(raw: str):
     """Yield original lines and whether they can contain prose."""
     fence = None
+    ignore = False
     table = False
     lines = StringIO(raw, newline="").readlines()
-    front = raw.startswith("---\n") or raw.startswith("---\r\n")  # YAML front matter is metadata, not prose
+    front = raw.removeprefix("\ufeff").startswith(("---\n", "---\r\n", "---\r"))  # YAML front matter is metadata, not prose
     for number, line in enumerate(lines):
         stripped = line.strip()
+        skip_line, ignore = ignore, False
         if "|" not in stripped:
             table = False
         if front:
@@ -378,6 +469,9 @@ def prose_lines(raw: str):
             if stripped.startswith(fence) and not stripped.strip(fence[0]):
                 fence = None
             yield line, False
+        elif not line.startswith(("    ", "\t")) and stripped == IGNORE_LINE:
+            ignore = True
+            yield line, False
         elif line.startswith(("    ", "\t")):
             yield line, False
         elif m := re.match(r"(`{3,}(?!`)(?=[^`]*$)|~{3,})", LIST_ITEM.sub("", stripped)):
@@ -387,7 +481,7 @@ def prose_lines(raw: str):
             if "|" in stripped and not table and number + 1 < len(lines):
                 divider = lines[number + 1].strip().strip("|")
                 table = "|" in divider and all(re.fullmatch(r":?-+:?", c.strip()) for c in divider.split("|"))
-            yield line, bool(stripped) and not table and not stripped.startswith((">", "|"))
+            yield line, not skip_line and bool(stripped) and not table and not stripped.startswith((">", "|"))
 
 
 # Only tokenize after json.loads has validated the entire file. A colon identifies a key.
@@ -496,10 +590,10 @@ LINK_TARGET = r"(?:(?<=\]\()|(?<=\]: ))[^\s()<>]+(?:\([^\s()]*\)[^\s()<>]*)*"
 
 
 def readability(paragraphs: list[str], lang: str) -> int:
-    """Estimate syllables by vowel groups and count each trailing fragment as a sentence."""
+    """Estimate syllables from Turkish vowels or English vowel groups."""
     if lang not in ("en", "tr"):
         raise ValueError("--readability supports --lang en or tr")
-    vowels = re.compile(r"[aeıioöuü]+" if lang == "tr" else r"[aeiouy]+", re.I)
+    vowels = re.compile(r"[aeıioöuü]" if lang == "tr" else r"[aeiouy]+", re.I)
     sentences = words = syllables = 0
     for paragraph in paragraphs:
         prose = re.sub(CODE_SPAN, " ", paragraph, flags=re.S)
@@ -508,7 +602,12 @@ def readability(paragraphs: list[str], lang: str) -> int:
             if tokens:
                 sentences += 1
                 words += len(tokens)
-                syllables += sum(max(1, len(vowels.findall(word))) for word in tokens)
+                for word in tokens:
+                    count = len(vowels.findall(word))
+                    if lang == "en" and re.search(r"[^aeiouy]e$", word, re.I) and not re.search(
+                            r"[^aeiouy]le$", word, re.I):
+                        count -= 1
+                    syllables += max(1, count)
     if not words:
         raise ValueError("--readability needs at least one word of prose per file")
     if lang == "tr":
@@ -557,14 +656,11 @@ def mechanical_edits(text: str):
         offset += len(line)
 
 
-def fix_file(path: str) -> None:
-    file = Path(path)
-    raw = _read_text(file, preserve_newlines=True)
+def source_edits(raw: str, suffix: str = "") -> list[tuple[int, int, str]] | None:
     edits = []
-    if not _json_document(raw, file.suffix.lower()):
-        if file.suffix.lower() in JSON_SUFFIXES or re.match(r'^\ufeff?\s*[\[{][\s\[{]*"', raw):
-            print(f"{path}: skipped fixes (invalid JSON)", file=sys.stderr)
-            return
+    if not _json_document(raw, suffix):
+        if suffix in JSON_SUFFIXES or re.match(r'^\ufeff?\s*[\[{][\s\[{]*"', raw):
+            return None
         edits.extend(mechanical_edits(raw))
     else:
         for token in _json_values(raw):
@@ -583,13 +679,26 @@ def fix_file(path: str) -> None:
                 changes = [(offsets[i], offsets[j], repl) for i, j, repl in changes]
             edits.extend((start + i, start + j, repl) for i, j, repl in changes)
 
-    if edits:
-        parts, pos = [], 0
-        for i, j, repl in edits:
-            parts.extend((raw[pos:i], repl))
-            pos = j
-        parts.append(raw[pos:])
-        file.write_bytes("".join(parts).encode("utf-8"))
+    return edits
+
+
+def apply_edits(raw, edits):
+    parts, pos = [], 0
+    for i, j, repl in edits:
+        parts.extend((raw[pos:i], repl))
+        pos = j
+    parts.append(raw[pos:])
+    return "".join(parts)
+
+
+def fix_file(path: str) -> None:
+    file = Path(path)
+    raw = _read_text(file, preserve_newlines=True)
+    edits = source_edits(raw, file.suffix.lower())
+    if edits is None:
+        print(f"{path}: skipped fixes (invalid JSON)", file=sys.stderr)
+    elif edits:
+        file.write_bytes(apply_edits(raw, edits).encode("utf-8"))
         dots = sum(repl == "…" for _, _, repl in edits)
         spaces = len(edits) - dots
         print(f"{path}: fixed {dots} {'ellipsis' if dots == 1 else 'ellipses'}, "
@@ -622,10 +731,11 @@ def find(text: str, lang: str, shapes: packs.Rules | dict = DEFAULT_RULES, kind:
     if isinstance(shapes, dict):  # Existing callers can pass a language map such as check.SHAPES.
         shapes = packs.Rules(shapes, PHRASES, DEFAULT_RULES.scoped)
     found = list(rule_matches(text, *shapes.for_text(lang, kind, field_name)))
-    if profile["long_sentence"] and any(
-        len(s.split()) > profile["max_words"] and s.count(",") > 2 for s in re.split(r"(?<=[.!?])\s+", text)
-    ):
-        found.append((LONG_SENTENCE, "ban"))
+    if profile["long_sentence"]:
+        # A long list sentence is a weak sign on its own; at one and a half times the limit it is a strong one.
+        lengths = [len(s.split()) for s in re.split(r"(?<=[.!?])\s+", text) if s.count(",") > 2]
+        if any(n > profile["max_words"] for n in lengths):
+            found.append((LONG_SENTENCE, "ban" if any(n > profile["max_words"] * 1.5 for n in lengths) else "cap"))
     return found
 
 
@@ -701,18 +811,32 @@ def glossary_rows(path: Path):
         yield from data["terms"]
     elif suffix == ".csv":
         with path.open(encoding="utf-8-sig", newline="") as stream:
-            reader = csv.DictReader(stream)
-            if "term" not in (reader.fieldnames or []):
-                raise ValueError(f"{path}: missing term column")
+            header = stream.readline()
+            stream.seek(0)
+            reader = csv.DictReader(stream, delimiter=";" if header.count(";") > header.count(",") else ",")
+            fields = reader.fieldnames or []
+            locales = [key for key in fields if re.fullmatch(r"[a-zA-Z]{2}(?:[-_][a-zA-Z0-9]{2,8})*", key)]
+            if not locales and "term" not in fields:
+                raise ValueError(f"{path}: missing term or language columns")
             for row in reader:
-                row["avoid"] = (row.get("avoid") or "").split(";")
-                yield row
+                if not locales:
+                    row["avoid"] = (row.get("avoid") or "").split(";")
+                    yield row
+                    continue
+                if (row.get("translatable") or "").lower() in ("false", "no", "0") and row.get("term"):
+                    yield row
+                    continue
+                for key in locales:
+                    if (row[key] or "").strip():
+                        yield {"term": row[key], "lang": key, "forbidden": row.get("forbidden"),
+                               "casesensitive": row.get("casesensitive")}
     elif suffix == ".tbx":
         root = ET.parse(path).getroot()
-        groups = "{*}langSet" if root.tag.split("}")[-1] == "termEntry" else ".//{*}termEntry/{*}langSet"
-        for group in root.iterfind(groups):
+        for group in root.iter():
+            if group.tag.split("}")[-1] not in ("langSet", "langSec"):
+                continue
             lang = group.get("{http://www.w3.org/XML/1998/namespace}lang", "")
-            for term in group.findall("{*}tig/{*}term"):
+            for term in group.findall(".//{*}term"):
                 yield {"term": "".join(term.itertext()), "lang": lang}
     else:
         raise ValueError(f"{path}: expected a JSON, CSV or TBX glossary")
@@ -724,7 +848,7 @@ def glossary_key(word: str, lang: str) -> str:
     return word.strip().casefold()
 
 
-def load_glossary(path: Path, lang: str) -> list[tuple[str, set[str]]]:
+def load_glossary(path: Path, lang: str) -> list[tuple[str, set[str], bool, bool]]:
     terms = []
     try:
         for i, row in enumerate(glossary_rows(path), 1):
@@ -733,8 +857,11 @@ def load_glossary(path: Path, lang: str) -> list[tuple[str, set[str]]]:
             locale, avoid = row.get("lang", ""), row.get("avoid", [])
             if not isinstance(locale, str) or not isinstance(avoid, list) or not all(isinstance(w, str) for w in avoid):
                 raise ValueError(f"{path}: invalid lang or avoid in entry {i}")
-            if not locale.strip() or locale.strip().lower().split("-")[0] == lang.lower():
-                terms.append((row["term"].strip(), {glossary_key(w, lang) for w in avoid if w.strip()}))
+            if not locale.strip() or locale.strip().lower().replace("_", "-").split("-")[0] == lang.lower():
+                forbidden = str(row.get("forbidden")).lower() in ("true", "yes", "1")
+                sensitive = str(row.get("casesensitive")).lower() in ("true", "yes", "1")
+                terms.append((row["term"].strip(), {glossary_key(w, lang) for w in avoid if w.strip()},
+                              forbidden, sensitive))
     except (ET.ParseError, csv.Error) as error:
         raise ValueError(f"{path}: {error}") from error
     return terms
@@ -742,6 +869,7 @@ def load_glossary(path: Path, lang: str) -> list[tuple[str, set[str]]]:
 
 def matches_glob(path: str, pattern: str) -> bool:
     """Match whole path components. Only ** can cross a slash."""
+    pattern = pattern.replace("\\", "/").removeprefix("/")
     if pattern.endswith("/"):
         pattern += "**"
     parts = path.split("/")
@@ -791,6 +919,11 @@ def test_rules(root: Path, config: dict, rules_file: str | None, target: str) ->
         suites = {name: suites[name]}
     count = total = failures = 0
     for pack, (shapes, phrases, examples) in suites.items():
+        if pack in projects:
+            for _, rule_name, _ in shapes:
+                cases = examples.get(rule_name, {})
+                if (not label or label == rule_name) and not (cases.get("hit") and cases.get("miss")):
+                    raise ValueError(f"{pack}:{rule_name}: provide both hit and miss examples")
         if label and label not in examples:
             raise ValueError(f"unknown rule {pack}:{label}")
         for key, cases in examples.items():
@@ -965,13 +1098,18 @@ def scan(paths: list[str], lang: str, kind: str | None = None, *, output: str | 
 _MONTH_EN = (r"Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|"
              r"Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?")
 _MONTH_TR = r"Ocak|Şubat|Mart|Nisan|Mayıs|Haziran|Temmuz|Ağustos|Eylül|Ekim|Kasım|Aralık"
+_SCALE_POWER = {"bin": 3, "thousand": 3, "milyon": 6, "million": 6, "milyar": 9, "billion": 9,
+                "trilyon": 12, "trillion": 12}
 _COMPARE_TOKEN = re.compile(
-    rf"(?P<code>{CODE_SPAN})"
+    rf"(?P<code>(?ms:^[ \t]*(?P<fence>~{{3,}}(?!~)|\x60{{3,}}(?!\x60))[^\n]*\n.*?^[ \t]*(?P=fence)[ \t]*$)|{CODE_SPAN})"
     rf"|(?P<URL>{URL}|{LINK_TARGET})"
-    r"|(?P<date>\b(?:\d{4}-\d{2}-\d{2}"
+    r"|(?P<time>\b(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?\b)"
+    r"|(?P<date>\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}(?P<sep>[/.-])\d{1,2}(?P=sep)\d{4}"
     rf"|(?i:(?:{_MONTH_EN})\.?[ \t]+\d{{1,2}}(?:,?[ \t]+\d{{4}})?"
-    rf"|\d{{1,2}}[ \t]+(?:{_MONTH_TR})(?:[ \t]+\d{{4}})?))\b)"
-    r"|(?P<number>(?<!\w)[+-]?%?\d+(?:[.,]\d+)*%?)"
+    rf"|\d{{1,2}}[ \t]+(?:{_MONTH_TR}|{_MONTH_EN})(?:[ \t]+\d{{4}})?))\b)"
+    r"|(?P<number>(?<!\w)[+−-]?%?\d+(?:[.,]\d+)*%?"
+    rf"(?:[ \t]+(?i:{'|'.join(_SCALE_POWER)})\b)?"
+    r"(?:[ \t]*(?:[KMGT]B|km|kilomet(?:er|re)s?|mil(?:es?)?)\b)?)"
     r"|(?P<product>Face ID|Touch ID|App Store|Google Play|Apple Pay|Apple Watch)\b"
     r"|(?P<word>\w+(?:['’]\w+)?)"
     r"|(?P<end>[.!?…\n])"
@@ -994,7 +1132,7 @@ def _markers(word: str, lang: str, negations: Counter, modals: Counter) -> None:
         elif word.endswith("n't") or word == "cannot":
             negations["not" if word == "cannot" else "n't"] += 1
             word = {"can't": "can", "cannot": "can", "won't": "will"}.get(word, word[:-3])
-        if word in ("can", "may", "must", "should", "will"):
+        if word in ("can", "may", "must", "should", "will", "might", "could", "would"):
             modals[word] += 1
     elif lang == "tr":
         word = word.replace("İ", "i").replace("I", "ı").lower()
@@ -1011,6 +1149,7 @@ def _markers(word: str, lang: str, negations: Counter, modals: Counter) -> None:
 
 
 def _comparison_parts(text: str, lang: str):
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
     facts = []
     negations, modals = Counter(), Counter()
     sentence_start = True
@@ -1034,7 +1173,7 @@ def _comparison_parts(text: str, lang: str):
             if value not in _PRODUCTS and (not value[0].isupper() or (lang == "en" and value == "I")):
                 continue
             kind = "name"
-            if initial and value not in _PRODUCTS:
+            if initial and value not in _PRODUCTS and not (len(value) >= 2 and value.isupper()):
                 kind = "initial"  # wordfreq ignores case, so a first word alone never proves a name
             if (not initial and facts and facts[-1][0] in ("name", "initial")
                     and text[previous_end:match.start()].isspace()):
@@ -1059,6 +1198,23 @@ def _facts(parts: list[tuple[str, str]], names: set[str]):
         yield kind, value
 
 
+def _number_order(text: str) -> dict[tuple, list[str]]:
+    """Each sentence as its words with numbers blanked, mapped to the numbers in reading order."""
+    out, words, numbers = {}, [], []
+    for match in _COMPARE_TOKEN.finditer(text + "\n"):
+        kind = match.lastgroup
+        if kind == "end":
+            if len(numbers) > 1:
+                out[tuple(words)] = numbers
+            words, numbers = [], []
+        elif kind == "number":
+            words.append("#")
+            numbers.append(match[0])
+        elif kind != "code":
+            words.append(match[0].casefold())
+    return out
+
+
 def compare(old: str, new: str, lang: str) -> list[dict]:
     """Compare distinct facts and counts of grammatical cues, independent of order."""
     old_parts, old_neg, old_mod = _comparison_parts(old, lang)
@@ -1066,13 +1222,34 @@ def compare(old: str, new: str, lang: str) -> list[dict]:
     names = {value for parts in (old_parts, new_parts) for kind, value in _facts(parts, set()) if kind == "name"}
     def key(fact):
         kind, value = fact
+        if kind == "date":
+            normalized = value.casefold().replace(",", "").replace("/", "-")
+            if re.fullmatch(r"\d{1,2}\.\d{1,2}\.\d{4}", normalized):
+                normalized = normalized.replace(".", "-")
+            # Normalize month-first and day-first spellings of the same date.
+            parts = normalized.split()
+            if len(parts) >= 2 and parts[0][0].isalpha():
+                parts[0], parts[1] = parts[1], parts[0].rstrip(".")
+            return kind, " ".join(parts)
         if kind != "number":
             return fact
+        value = value.replace("−", "-")
+        unit = ""
+        if suffix := re.search(r"[a-zA-Z]+$", value):
+            word = suffix[0]
+            if word.casefold() not in _SCALE_POWER:
+                unit = "km" if word.startswith("kilomet") else "mi" if word.startswith("mil") else word
+                value = value[:suffix.start()]
+        value, *scale = value.split()
         # Treat consistent groups of three as thousands before normalizing decimals.
         grouped = re.fullmatch(r"[+-]?%?[1-9]\d{0,2}([.,])\d{3}(?:\1\d{3})*(?:(?!\1)[.,]\d+)?%?", value)
         if grouped:
             value = value.replace(grouped[1], "")
-        return kind, value.replace(",", ".")
+        value = value.replace(",", ".")
+        power = _SCALE_POWER.get(scale[0].casefold(), 0) if scale else 0
+        if re.fullmatch(r"[+-]?\d+(?:\.\d+)?", value):
+            return kind, (Decimal(f"{value}e{power}"), unit)
+        return kind, (value, power, unit)
 
     before = {key(f): f for f in _facts(old_parts, names)}
     after = {key(f): f for f in _facts(new_parts, names)}
@@ -1083,6 +1260,13 @@ def compare(old: str, new: str, lang: str) -> list[dict]:
     for k, (kind, value) in before.items():
         if k not in after:
             findings.append({"severity": "warning", "kind": f"dropped {kind}", "value": value})
+    # Same sentence, same numbers, new order: "10 TL, then 50 TL" -> "50 TL, then 10 TL".
+    after_order = _number_order(new)
+    for words, numbers in _number_order(old).items():
+        moved = after_order.get(words)
+        if moved and moved != numbers and sorted(moved) == sorted(numbers):
+            findings.append({"severity": "error", "kind": "swapped numbers",
+                             "value": f"{', '.join(numbers)} -> {', '.join(moved)}"})
     difference = sum(old_neg.values()) - sum(new_neg.values())
     if difference:
         lost = difference > 0
@@ -1389,7 +1573,7 @@ def _telemetry_self_check() -> None:
 
 def word_table(sets: list[str], lang: str, root: Path, config: dict, *, store: str | None = None,
                play: str | None = None, offline: bool = False, storefront: int | None = None,
-               region: str | None = None, engines: str | None = None, volume: bool = False) -> str:
+               region: str | None = None, engines: str | None = None, volume: bool = False, show_trends: bool = False) -> str:
     store = store or config.get("store")
     sf = storefront or (STOREFRONTS.get(store.lower()) if store else None)
     if store and not sf:
@@ -1405,15 +1589,17 @@ def word_table(sets: list[str], lang: str, root: Path, config: dict, *, store: s
         raise ValueError("each candidate set needs at least one word")
     volumes = None
     if volume and not offline:
-        volumes = search_volumes([term for group in candidates for term in group], lang)
+        volumes = search_volumes([term for group in candidates for term in group], lang, region)
     lines = []
     for group in candidates:
+        interest = trends(group, region) if show_trends and not offline else {}
         rows = []
         for term in group:
             sug = None if offline else suggestions(term, lang, region, sources)
             rows.append({
                 "term": term,
                 "zipf": zipf(term, lang),
+                "trends": interest.get(term),
                 "wiki": None if offline else wiki_hits(term, lang),
                 "sug": sug or None,
                 "store": store_hints(term, sf) if sf and not offline else None,
@@ -1429,6 +1615,8 @@ def word_table(sets: list[str], lang: str, root: Path, config: dict, *, store: s
             line = f"{mark} {r['term']:<28} zipf {zf}  wiki {wiki:>7}  sug {sug:<7}"
             if lang == "tr":
                 line += "  tdk " + {True: "yes", False: "no", None: "-"}[r["tdk"]]
+            if show_trends:
+                line += f"  trends {interest.get(r['term'], '-')}"
             if volumes is not None:
                 line += f"  volume {volumes.get(r['term'].lower(), '-')}"
             for source, enabled in (("store", sf), ("play", play)):
@@ -1442,10 +1630,20 @@ def word_table(sets: list[str], lang: str, root: Path, config: dict, *, store: s
                 if examples:
                     line += "  e.g. " + ", ".join(examples[:3])
             lines.append(line)
+        if show_trends and not offline and not interest:
+            if len(set(group)) > 5:
+                lines.append("  Google Trends needs at most five distinct candidates per set.")
+            else:
+                lines.append("  Google Trends refused the request or returned no usable data. Try again later.")
         words = {glossary_key(word, lang) for word in group}
         winner = glossary_key(win, lang)
-        for preferred, avoid in glossary:
-            if glossary_key(preferred, lang) in words or winner in avoid:
+        for preferred, avoid, forbidden, sensitive in glossary:
+            if forbidden:
+                if (preferred == win if sensitive else glossary_key(preferred, lang) == winner):
+                    lines.append(f'! glossary: this project forbids "{preferred}" ({Path(config["glossary"]).name})')
+                    break
+                continue
+            if (preferred in group if sensitive else glossary_key(preferred, lang) in words) or winner in avoid:
                 name = Path(config["glossary"]).name
                 lines.append(f'! glossary: this project uses "{preferred}" ({name})')
                 break
@@ -1493,6 +1691,24 @@ def explain_pattern(label: str) -> str:
     key = _PATTERN_ALIASES.get(key, key)
     if key in rows:
         return "| Pattern | Shape (en / tr) | Kind | Fix |\n|---|---|---|---|\n" + rows[key]
+    if key == LONG_SENTENCE:
+        return (f"{LONG_SENTENCE}\nA sentence over the text kind's word limit (20 words for most kinds) with three or more "
+                "commas. Split it, or turn the list into bullet points.")
+    if key == "stock phrase" or key.startswith("stock phrase:"):
+        return f"{label.strip()}\nCheck whether a shorter expression keeps the same meaning."
+    for pack_name, pack in packs.BUILTINS.items():
+        for name, cases in pack.EXAMPLES.items():
+            if name.lower() == key:
+                return (f"{name} ({pack_name})\n{pack.DESCRIPTION}\n"
+                        f"Flagged example: {cases['hit'][0]}\nUnflagged example: {cases['miss'][0]}")
+    root, config = project_config([])
+    _, projects = packs.load(root, config)
+    for project, (rules, _) in projects.items():
+        for lang, entries in rules.shapes.items():
+            for _, name, level in entries:
+                if name.lower() == key:
+                    hint = rules.hints.get((lang, name), "")
+                    return f"{name} ({project}, {lang}, {level})\n{hint}".strip()
     close = difflib.get_close_matches(key, [*rows, *_PATTERN_ALIASES], n=3, cutoff=0)
     return f'Pattern "{label}" not found. Close labels: {", ".join(close)}.'
 
@@ -1511,7 +1727,10 @@ def tool_spec(name: str, description: str, properties: dict, required: list[str]
 MCP_TOOLS = [
     tool_spec("check_words", "Compare word sets such as use|utilize. Set offline to use only wordfreq and local files.",
               {"lang": _CODE, "sets": {"type": "array", "items": _STRING, "minItems": 1},
-               "store": _CODE, "play": _CODE, "offline": {"type": "boolean"}}, ["lang", "sets"]),
+               "store": _CODE, "play": _CODE, "region": _CODE, "trends": {"type": "boolean"},
+               "offline": {"type": "boolean"}}, ["lang", "sets"]),
+    tool_spec("fix_text", "Return text with the same safe spacing and ellipsis edits as --fix. No file writes.",
+              {"text": _STRING}, ["text"]),
     tool_spec("scan_text", "Flag sentence patterns and stock phrases. Return JSON findings.",
               {"text": _STRING, "lang": _CODE, "kind": {"type": "string", "enum": KINDS}}, ["text", "lang"]),
     tool_spec("compare_texts", "Check a rewrite for changed facts, negation and modality. Return JSON findings.",
@@ -1544,6 +1763,8 @@ def valid_arguments(schema: dict, args: dict) -> bool:
 
 
 def call_tool(name: str, args: dict) -> str:
+    if name == "fix_text":
+        return apply_edits(args["text"], source_edits(args["text"]) or [])
     if name == "explain_pattern":
         return explain_pattern(args["label"])
     args = {**args, "lang": args["lang"].lower()}
@@ -1551,7 +1772,7 @@ def call_tool(name: str, args: dict) -> str:
         return findings_json(compare(**args))
     root, config = project_config([])
     if name == "check_words":
-        return word_table(root=root, config=config, **args)
+        return word_table(root=root, config=config, show_trends=args.pop("trends", False), **args)
     shapes, _ = load_shapes(root, config, None)
     groups = scan_groups(_paragraphs(args["text"]), args["lang"], args.get("kind"), shapes)
     return findings_json([f for paragraph, labels in groups for f in scan_findings("<text>", paragraph, labels)])
@@ -1561,7 +1782,7 @@ def rpc_error(request_id, code: int, message: str) -> dict:
     return {"jsonrpc": "2.0", "id": request_id, "error": {"code": code, "message": message}}
 
 
-def mcp_response(request) -> dict | None:
+def mcp_response(request, *, offline: bool = False) -> dict | None:
     if (not isinstance(request, dict) or request.get("jsonrpc") != "2.0"
             or not isinstance(request.get("method"), str)
             or type(request.get("id")) not in (str, int, type(None))):
@@ -1588,7 +1809,9 @@ def mcp_response(request) -> dict | None:
         tool = next((t for t in MCP_TOOLS if t["name"] == name), None)
         if not tool or not valid_arguments(tool["inputSchema"], args):
             return rpc_error(request_id, -32602, "Unknown tool or invalid arguments")
-        if not args.get("offline"):
+        if offline and name == "check_words":
+            args = {**args, "offline": True}
+        if not offline and not args.get("offline"):
             _telemetry_track("mcp_call", {"tool": tool["name"]})
         try:
             text = call_tool(name, args)
@@ -1600,7 +1823,7 @@ def mcp_response(request) -> dict | None:
     return {"jsonrpc": "2.0", "id": request_id, "result": result}
 
 
-def serve_mcp() -> None:
+def serve_mcp(*, offline: bool = False) -> None:
     # Even incidental output from a library must stay off the protocol stream.
     protocol = sys.stdout
     version = MCP_VERSIONS[0]
@@ -1612,18 +1835,73 @@ def serve_mcp() -> None:
                 response = rpc_error(None, -32700, "Parse error")
             else:
                 if version == "2025-03-26" and isinstance(request, list) and request:
-                    response = [reply for item in request if (reply := mcp_response(item)) is not None] or None
+                    response = [reply for item in request if (reply := mcp_response(item, offline=offline)) is not None] or None
                 else:
-                    response = mcp_response(request)
+                    response = mcp_response(request, offline=offline)
                     if response and "protocolVersion" in response.get("result", {}):
                         version = response["result"]["protocolVersion"]
             if response is not None:
                 print(json.dumps(response), file=protocol, flush=True)
 
 
-def lsp_diagnostics(uri: str, text: str) -> list[dict]:
+def lsp_project(uri: str, settings: dict | None):
+    """Project files remain authoritative for paths. Editor settings can override scan preferences."""
     path = urllib.request.url2pathname(urllib.parse.urlsplit(uri).path)
     root, config = project_config([path], include_cwd=False)
+    for key in ("lang", "packs", "skip"):
+        if settings and key in settings:
+            config[key] = settings[key]
+    if not isinstance(config.get("lang", "en"), str) or not isinstance(config.get("skip", []), list):
+        raise ValueError("expected a language and a list of skip patterns")
+    if not all(isinstance(pattern, str) for pattern in config.get("skip", [])):
+        raise ValueError("expected strings in skip")
+    return path, root, config
+
+
+def lsp_range(line: int, text: str, start: int, end: int) -> dict:
+    def position(index):
+        return {"line": line, "character": len(text[:index].encode("utf-16-le")) // 2}
+    return {"start": position(start), "end": position(end)}
+
+
+def diagnostic_range(lines, paragraph, labels, rules, lang, kind):
+    line = paragraph.line - 1 if paragraph is not None else 0
+    raw = lines[line]
+    # Only project spans back into the editor when joining the source
+    # lines and masking literals left the match offsets unambiguous.
+    if len(labels) == 1 and paragraph and _mask(paragraph) == paragraph:
+        shapes, phrases = rules.for_text(lang, kind)
+        label = next(iter(labels))
+        match = None
+        for pattern, name, _ in shapes:
+            if name == label and isinstance(pattern, str):
+                match = re.search(pattern, paragraph, re.I)
+                if match:
+                    break
+        if label.startswith("stock phrase:"):
+            for pattern, _, _ in phrases:
+                candidate = re.search(pattern, paragraph, re.I)
+                if candidate and label.startswith("stock phrase: " + candidate[0].lower()):
+                    match = candidate
+                    break
+        if match:
+            offset = 0
+            for number in range(line, len(lines)):
+                source = lines[number]
+                clean = source.strip()
+                if not clean or not paragraph.startswith(clean, offset):
+                    break  # e.g. an escaped JSON value
+                if match.end() <= offset + len(clean):
+                    if match.start() >= offset:
+                        shift = len(source) - len(source.lstrip()) - offset
+                        return lsp_range(number, source, shift + match.start(), shift + match.end())
+                    break
+                offset += len(clean) + 1
+    return lsp_range(line, raw, 0, len(raw))
+
+
+def lsp_diagnostics(uri: str, text: str, settings: dict | None = None) -> list[dict]:
+    path, root, config = lsp_project(uri, settings)
     if skipped(path, root, config.get("skip", [])):
         return []
     rules, _ = load_shapes(root, config, None)
@@ -1642,16 +1920,61 @@ def lsp_diagnostics(uri: str, text: str) -> list[dict]:
     lines = re.split(r"\r\n?|\n", text)
     diagnostics = []
     for paragraph, labels in groups:
-        # Anchor document-wide notices to the first line. LSP positions count UTF-16 units.
-        line = paragraph.line - 1 if paragraph is not None else 0
-        length = len(lines[line].encode("utf-16-le")) // 2
         diagnostics.append({
-            "range": {"start": {"line": line, "character": 0}, "end": {"line": line, "character": length}},
+            "range": diagnostic_range(lines, paragraph, labels, rules, config.get("lang", "en"), kind),
             "severity": 2 if "ban" in labels.values() else 3,
             "source": "sasake",
             "message": "; ".join(labels),
         })
     return diagnostics
+
+
+def code_actions(params, documents, settings):
+    uri = params["textDocument"]["uri"]
+    only = params.get("context", {}).get("only")
+    if uri not in documents or (only is not None and "quickfix" not in only):
+        return []
+    path, root, config = lsp_project(uri, settings)
+    if skipped(path, root, config.get("skip", [])):
+        return []
+    raw = documents[uri]
+    suffix = Path(path).suffix.lower()
+    actions = []
+
+    def point(pos):
+        return pos["line"], pos["character"]
+
+    start, end = (point(params["range"][key]) for key in ("start", "end"))
+
+    def intersects(span):
+        a, b = point(span["start"]), point(span["end"])
+        return a <= start <= b if start == end else a < end and start < b
+
+    def offer(title, span, replacement):
+        edit = {"range": span, "newText": replacement}
+        actions.append({"title": title, "kind": "quickfix", "edit": {"changes": {uri: [edit]}}})
+
+    lines = StringIO(raw, newline="").readlines()
+    offset = line = 0
+    for i, j, replacement in source_edits(raw, suffix) or []:
+        while i >= offset + len(lines[line]):
+            offset += len(lines[line])
+            line += 1
+        if start[0] <= line <= end[0]:
+            span = lsp_range(line, lines[line], i - offset, j - offset)
+            if intersects(span):
+                offer("Use an ellipsis" if replacement == "…" else "Use one space", span, replacement)
+    if suffix in (".md", ".markdown"):
+        seen = set()
+        for diagnostic in lsp_diagnostics(uri, raw, settings):
+            span = diagnostic["range"]
+            line = span["start"]["line"]
+            if line in seen or not intersects(span) or diagnostic["message"].startswith(("same rhythm", "-mAktAdIr")):
+                continue
+            seen.add(line)
+            newline = "\r\n" if "\r\n" in raw else "\n"
+            offer("Ignore this line in sasake", lsp_range(line, "", 0, 0), IGNORE_LINE + newline)
+    return actions
 
 
 def lsp_frames(stream):
@@ -1690,12 +2013,21 @@ def lsp_frames(stream):
 def serve_lsp() -> int:
     protocol = sys.stdout.buffer
     documents = {}
+    settings = {}
     shutdown = False
 
     def send(message):
         data = json.dumps({"jsonrpc": "2.0", **message}, ensure_ascii=False).encode("utf-8")
         protocol.write(f"Content-Length: {len(data)}\r\n\r\n".encode("ascii") + data)
         protocol.flush()
+
+    def publish(uri):
+        try:
+            diagnostics = lsp_diagnostics(uri, documents[uri], settings) if uri in documents else []
+        except (ValueError, OSError, TypeError, AttributeError) as error:
+            print(f"sasake: {error}", file=sys.stderr)
+            diagnostics = []
+        send({"method": "textDocument/publishDiagnostics", "params": {"uri": uri, "diagnostics": diagnostics}})
 
     with redirect_stdout(sys.stderr):
         for request in lsp_frames(sys.stdin.buffer):
@@ -1711,10 +2043,24 @@ def serve_lsp() -> int:
                 if shutdown:
                     send(rpc_error(identifier, -32600, "Server has shut down"))
                 elif method == "initialize":
+                    capabilities = {"textDocumentSync": 1}
+                    try:
+                        client = request["params"]["capabilities"]["textDocument"]["codeAction"]
+                        if "codeActionLiteralSupport" in client:
+                            capabilities["codeActionProvider"] = True
+                    except (TypeError, KeyError):
+                        pass
                     send({"id": identifier, "result": {
-                        "capabilities": {"textDocumentSync": 1},
+                        "capabilities": capabilities,
                         "serverInfo": {"name": "sasake", "version": _telemetry_package_info()[1]},
                     }})
+                elif method == "textDocument/codeAction":
+                    try:
+                        actions = code_actions(request["params"], documents, settings)
+                    except (TypeError, KeyError, ValueError, OSError, AttributeError):
+                        send(rpc_error(identifier, -32602, "Invalid code action request or configuration"))
+                    else:
+                        send({"id": identifier, "result": actions})
                 elif method == "shutdown":
                     shutdown = True
                     send({"id": identifier, "result": None})
@@ -1723,6 +2069,16 @@ def serve_lsp() -> int:
                 continue
             if method == "exit":
                 return 0 if shutdown else 1
+            if not shutdown and method in ("workspace/didChangeConfiguration", "workspace/didChangeWatchedFiles"):
+                if method == "workspace/didChangeConfiguration":
+                    try:
+                        options = request["params"]["settings"].get("sasake", {})
+                    except (KeyError, TypeError, AttributeError):
+                        continue
+                    settings = options if isinstance(options, dict) else {}
+                for uri in documents:
+                    publish(uri)
+                continue
             if shutdown or method not in ("textDocument/didOpen", "textDocument/didChange",
                                            "textDocument/didSave", "textDocument/didClose"):
                 continue
@@ -1739,11 +2095,10 @@ def serve_lsp() -> int:
                         documents[uri] = params["text"]
                 else:
                     documents.pop(uri, None)
-                diagnostics = lsp_diagnostics(uri, documents[uri]) if uri in documents else []
             except (KeyError, IndexError, TypeError, AttributeError, ValueError, OSError) as error:
                 print(f"sasake: {error}", file=sys.stderr)
                 continue
-            send({"method": "textDocument/publishDiagnostics", "params": {"uri": uri, "diagnostics": diagnostics}})
+            publish(uri)
     return 0
 
 
@@ -1763,7 +2118,8 @@ def main() -> int | None:
     p.add_argument("--region", help="search region for autocomplete (default: the language's main country)")
     p.add_argument("--engines", help="comma list overriding the language's engines: google,bing,yandex,baidu,naver,duckduckgo")
     p.add_argument("--offline", action="store_true", help="wordfreq only, no network")
-    p.add_argument("--volume", action="store_true", help="include paid DataForSEO volume when credentials are set")
+    p.add_argument("--trends", action="store_true", help="compare Google Trends interest in --region")
+    p.add_argument("--volume", action="store_true", help="include paid search volume if credentials are set")
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--test-rule", nargs="?", const="", metavar="PACK[:LABEL]", help="run pack examples")
     mode.add_argument("--lsp", action="store_true", help="serve editor diagnostics over stdio")
@@ -1782,7 +2138,7 @@ def main() -> int | None:
     if a.lsp:
         return serve_lsp()
     if a.mcp:
-        serve_mcp()
+        serve_mcp(offline=a.offline)
         return 0
     if a.play is not None and not re.fullmatch(r"[a-zA-Z]{2}", a.play):
         p.error("--play needs a two-letter country code")
@@ -1836,12 +2192,14 @@ def main() -> int | None:
         if not a.sets:
             p.error("give candidate sets, --suggest WORD, --scan FILE, --compare OLD NEW or --readability FILE")
         table = word_table(a.sets, a.lang, root, config, store=a.store, play=a.play, offline=a.offline,
-                           storefront=a.storefront, region=a.region, engines=a.engines, volume=a.volume)
+                           storefront=a.storefront, region=a.region, engines=a.engines, volume=a.volume,
+                           show_trends=a.trends)
     except (OSError, ValueError) as error:
         p.error(str(error))
     if not a.offline:
         _telemetry_track("check_run", {"lang": _telemetry_lang(a.lang), "store": "true" if a.store or a.storefront else "false",
-                                       "play": "true" if a.play else "false", "scan": "false"})
+                                       "play": "true" if a.play else "false", "scan": "false",
+                                       **({"trends": "true"} if a.trends else {})})
     print(table, end="")
 
 

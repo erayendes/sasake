@@ -17,7 +17,7 @@ import packs  # noqa: E402
 
 class PackTests(unittest.TestCase):
     def setUp(self):
-        temp = tempfile.TemporaryDirectory(dir=".")
+        temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name).resolve()
         (self.root / ".git").mkdir()
@@ -31,8 +31,8 @@ class PackTests(unittest.TestCase):
         self.assertEqual(result.returncode, code, result.stdout + result.stderr)
         return result.stdout
 
-    def scan(self, text, entries, kind="docs"):
-        self.write(".sasake.json", {"lang": "en", "packs": entries})
+    def scan(self, text, entries, kind="docs", lang="en"):
+        self.write(".sasake.json", {"lang": lang, "packs": entries})
         (self.root / "copy.md").write_text(text, encoding="utf-8")
         result = self.cli("--kind", kind, "--format", "json", "--scan", "copy.md")
         return [item["label"] for item in json.loads(result)["findings"]]
@@ -110,3 +110,71 @@ class PackTests(unittest.TestCase):
             self.cli("--test-rule", code=2)
         self.write(".sasake.json", {})
         self.cli("--test-rule", "tr:missing", code=2)
+
+    def test_english_rules_precision_and_caps(self):
+        # Regression: "doesn't just" triggers contrast without false-flagging "just" as a filler word.
+        self.assertEqual(self.scan("Orbit doesn't just deploy your app; it monitors it too.", []), ["contrast"])
+        # "starts with so" is weak alone (cap), warns when paired with another cap, and ignores "So does...".
+        self.assertEqual(self.scan("So let's look at backups.", []), [])
+        self.assertEqual(self.scan("So let's look at backups. The files are uploaded nightly.", []),
+                         ["passive voice", "starts with so"])
+        self.assertEqual(self.scan("So does the report. The files are uploaded nightly.", []), [])
+        # Spaced "--" is weak alone (cap), while repeated adjacent function words warn even once.
+        self.assertEqual(self.scan("Fast -- and small.", []), [])
+        self.assertEqual(self.scan("Open the the folder.", []), ["repeated word"])
+        self.assertEqual(self.scan("Tap here", [], "docs"), ["meaningless link text"])
+        self.assertEqual(self.scan("Tap here to save.", [], "docs"), [])
+
+    def test_turkish_tdk_agreement_and_suffixes(self):
+        self.assertEqual(
+            self.scan("Bende geldim. Bizde bu yıl fuara katılıyoruz.", [], kind="docs", lang="tr"),
+            ["de/da written attached"],
+        )
+        for clean_tr in (
+            "Kitap bende kaldı.",
+            "Bende vaktim yok.",
+            "Bizde böyle yaparız.",
+            "Kitap sende olsun.",
+            "Sizde kalın.",
+            "Onlarda çocuklar erken yatarlar.",
+            "Öyle bir yolda ki gören şaşırır.",
+            "Adımı ve resmimi değiştirin.",
+            "Kodumu mu kopyaladın?",
+            "Saat mi durdu?",
+            "2024'te ve 13.00'te buluşalım, cache'i temizleyin.",
+        ):
+            self.assertEqual(check.find(clean_tr, "tr"), [], clean_tr)
+
+        for hit_tr, expected in (
+            ("Evde ki yazıcıyı seçin.", "ki written apart"),
+            ("Dünki toplantı bitti.", "wrong -ki spelling"),
+            ("İşlem oldumu?", "question particle attached"),
+            ("Toplantıya gelecek mi sin?", "question particle split"),
+            ("Yeni okul mi açıldı?", "wrong question particle"),
+            ("Ekip 2024'de kuruldu.", "wrong suffix after apostrophe"),
+            ("Toplantı 13.00'da başlar.", "wrong suffix after apostrophe"),
+            ("Yeni cache'ı temizleyin.", "wrong suffix after apostrophe"),
+        ):
+            self.assertIn(expected, check.marks(hit_tr, "tr"), hit_tr)
+
+    def test_expanded_inclusive_pack_and_exclusions(self):
+        rules, _ = packs.load(self.root, {"packs": ["inclusive"]})
+        self.assertIn("stock phrase: garbageman (try: garbage collector, sanitation worker)",
+                      [m for m, _ in check.find("Ask the garbageman.", "en", rules)])
+        hits = [m for m, _ in check.find("Each user sets his theme.", "en", rules)]
+        self.assertEqual(hits, ["stock phrase: each user sets his (try: they, their, them)"])
+        tr_hits = [m for m, _ in check.find("İnsanoğlu yazar. Bayan Çalışan eklendi.", "tr", rules)]
+        self.assertGreaterEqual(len(tr_hits), 2, tr_hits)
+        for technical_miss in (
+            "Mark updated his profile.",
+            "The mute button sits next to volume.",
+            "Kill the stalled background worker.",
+            "Merge into the master branch.",
+        ):
+            self.assertEqual(check.find(technical_miss, "en", rules), [], technical_miss)
+
+    def test_owned_pack_shape_labels_resolve_in_sentences_md(self):
+        for pack_name in ("any", "docs", "en", "tr"):
+            for _, label, _ in packs.BUILTINS[pack_name].SHAPES:
+                with self.subTest(pack=pack_name, label=label):
+                    self.assertIn("| Pattern |", check.explain_pattern(label))

@@ -20,11 +20,47 @@ _COND = r"(?:if|when|whenever|unless|once|because|since|while|although|though|un
 
 # (regex, label, kind): kind "ban" warns even once, "cap" only when a second mark is in the same paragraph.
 SHAPES = [
-    # "not just X", or "X is not Y, it's Z" in a clause that does not open with a condition.
-    (r"\bnot (just|only|merely)\b"
-     r"|(?:^|[.?!;:,\n])(?:(?!\b" + _COND + r"\b)[^.?!,;:\n])*?\b(isn't|is not|not)\b[^.?!,]{0,60},\s*(but|it's|it is)\b",
+    # "not just X" (and auxiliary negations like "doesn't just X"), or "X is not Y, it's Z" outside conditions,
+    # plus short split-sentence contrast templates.
+    (r"\b(?:not|doesn['’]t|don['’]t|didn['’]t|isn['’]t|aren['’]t|wasn['’]t|weren['’]t|can['’]t|cannot|won['’]t|wouldn['’]t|shouldn['’]t)\s+(?:just|only|merely)\b"
+     r"|(?:^|[.?!;:,\n])(?:(?!\b" + _COND + r"\b)[^.?!,;:\n])*?\b(isn't|is not|aren't|are not|not)\b[^.?!,]{0,60},\s*(but|it's|it is|they're|they are)\b"
+     r"|" + _START + r"(?:this|it|that)\s+(?:doesn['’]t|does not)\s+mean\b[^.?!]{1,80}[.;]\s*(?:it|this|that)\s+(?:means|is)\b"
+     r"|" + _START + r"not\s+because\b[^.?!]{1,70}[.,]\s*(?:but\s+)?because\b"
+     r"|\bthe\s+(?:question|answer|problem|issue|goal|point)\s+(?:isn['’]t|is not)\b[^.?!]{1,70}[.,]\s*(?:it['’]s|it is)\b"
+     r"|\b(?:isn['’]t|is not)\s+the\s+problem[.,]\s+\S[^.?!]{0,50}\bis\b"
+     r"|\bstops?\s+being\b[^.?!,]{1,40}\band\s+starts?\s+being\b",
      "contrast", "ban"),
-    (r"(\b(no|without|zero)\b[^.?!]*){2}", "negation list", "ban"),
+    (r"(\b(no|without|zero)\b[^.?!]*){2}"
+     r"|" + _START + r"(?:it\s+(?:was|is)n['’]t\s+\S|not\s+(?:a|an|the)\s+\S)[^.?!]{1,45}[.!?,]\s*(?:it\s+(?:was|is)n['’]t|not)\s+\S",
+     "negation list", "ban"),
+    # A full claim followed by a comma and a shallow -ing commentary or benefit tail.
+    (r",\s+(?:highlighting|underscoring|symbolizing|showcasing|demonstrating|emphasizing|illustrating|fostering"
+     r"|ensuring\s+(?:that\s+)?(?:you|your|every|all|no|nothing)"
+     r"|(?:allow|enabl|empower)ing\s+(?:you|users?|teams?)\s+to"
+     r"|making\s+it\s+(?:easier|faster|possible|simple|simpler)\s+to"
+     r"|paving\s+the\s+way\s+for)\b", "trailing pile-on", "ban"),
+    # A staged label and colon before the point.
+    (_START + r"(?:the\s+(?:best|worst|hardest|easiest|coolest|craziest|most\s+important)\s+part"
+              r"|here['’]s\s+(?:the\s+(?:thing|secret|catch|deal|truth|kicker)|what\s+(?:i\s+mean|matters|changed|happened))"
+              r"|one\s+word|think\s+about\s+it|spoiler(?:\s+alert)?|plot\s+twist|pro\s+tip|hint)\s*:",
+     "colon reveal", "ban"),
+    # A quotable verdict line or promo tagline at the end of a block.
+    (_START + r"(?:let\s+that\s+sink\s+in|read\s+that\s+again"
+              r"|that['’]s\s+(?:the\s+(?:real\s+win|power\s+of|magic\s+of|beauty\s+of)|why\s+(?:this|that|it)\s+matters)"
+              r"|here['’]s\s+why\s+that\s+matters|and\s+that['’]s\s+okay"
+              r"|(?:full\s+stop|(?-i:Period))[.!]*$"
+              r"|because\s+your\s+(?:time|privacy|data|work|focus)\s+matters[!.]*$)"
+     r"|(?:^|[.!?:,]\s+)and\s+(?:so\s+)?much\s+more[!.]*$"
+     r"|" + _START + r"[A-Z][a-z]+,\s+redefined[.!]*$", "tidy closer", "ban"),
+    # Indirect copula substitutes for "is" and "has".
+    (r"\b(?:serves?|stands?)\s+as\s+(?:a|an|the|your|our)\b|\bboasts?\s+(?:a|an|over|\d)\b"
+     r"|\b(?:this|our|its|the\s+new)\s+(?:app|design|editor|update|release|version|interface|plan)\s+(?:now\s+|also\s+)?features\b",
+     "dodging is and has", "cap"),
+    # An inanimate noun given human agency where the reader can act.
+    (r"\b(?:this|the|our)\s+(?:app|tool|feature|option|setting|editor|platform|solution|update|release|system)"
+     r"\s+(?:allows?|enables?|lets?|empowers?)\s+(?:you|users?|teams?|developers?|everyone)\s+(?:to\s+)?\w+"
+     r"|\bthe\s+(?:data|numbers?|metrics?|results?|logs?)\s+(?:tells?\s+(?:us|a\s+story)|speaks?\s+for\s+(?:itself|themselves))\b",
+     "abstract subject", "cap"),
     # A sentence that circles before it says anything.
     (_START + r"(?:(?:it is|it['’]s) worth (?:noting|mentioning|pointing out|remembering)"
               r"|it (?:should|must|can) be (?:noted|mentioned|said|pointed out) that"
@@ -40,7 +76,8 @@ SHAPES = [
     # Lines left over from a chat reply.
     (r"\bI hope (?:this|that) helps\b|\bgreat question\b|\bas an AI(?: language model)?,\s*I\b|\bas a (?:large )?language model\b"
      r"|\bI(?:['’]d| would) be (?:happy|glad) to\b|\byou['’]re absolutely right\b"
-     r"|\blet me know if you (?:have|need) (?:any|more|further|other)\b|\bas of my (?:last|latest) (?:update|training)\b"
+     r"|\blet me know if you (?:have|need) (?:any|more|further|other)\b|\bas of my (?:last|latest) (?:update|training|knowledge cutoff)\b"
+     r"|\bno problem!|\bwant me to (?:go deeper|expand|rewrite|explain)\b"
      r"|" + _START + r"(?:certainly|absolutely|of course)!", "chatbot leftover", "ban"),
     # The text talks about itself instead of saying its content.
     (r"\bin this (?:section|guide|article|post|tutorial|document|page|chapter|readme),? (?:we|I|you)(?:['’]ll| will| are going to| shall)\b"
@@ -56,8 +93,17 @@ SHAPES = [
     # be-verb + past participle.
     (r"\b(?:am|is|are|was|were|be|been|being|isn't|aren't|wasn't|weren't)\s+(?:\w+ly\s+)?(?:(?!" + _NOT_PARTICIPLE + r"\b)\w{2,}ed|"
      + _IRREGULAR + r")\b", "passive voice", "cap"),
-    (r"\b(?:just|really|actually|basically|simply|literally)\b", "filler word", "cap"),
+    # Weak filler adverbs (excluding "not just" / "doesn't just") and sentence-initial editorial adverbs.
+    (r"(?<!\bnot\s)(?<!n['’]t\s)\bjust\b|\b(?:really|actually|basically|simply|literally|extremely|fairly|quite"
+     r"|remarkably|significantly|substantially|fundamentally|inherently|inevitably|genuinely)\b"
+     r"|" + _START + r"(?:importantly|crucially|interestingly|notably),", "filler word", "cap"),
     (_START + r"there(?:\s+(?:is|are|was|were)|['’]s)\b", "there is/are opening", "cap"),
+    # Paragraph opening with conversational "So" or mid-paragraph "So, ...", skipping "So that/many/much/far/long/fast/does...".
+    (r"^so(?!\s+(?:that|many|much|far|long|fast|often|few|well|do|does|did|is|are|was|were|can|will|would|could|should|has|have|had)\b|,?\s+why\b)\b"
+     r"|" + _START + r"so,\s", "starts with so", "cap"),
+    # Accidental repeated adjacent function word.
+    (r"\b(the|an|to|of|with|from|and|or|but|are|was|were|been|have|has|would|could|should|their|your|its)\s+\1\b",
+     "repeated word", "ban"),
 ]
 
 # (regex, plain alternative or "", kind): padded openers and emphasis phrases.
@@ -101,6 +147,54 @@ PHRASES = [
     (r"\butiliz(?:e|es|ed|ing)\b", "use", "ban"),
     (r"\bembark(?:s|ed|ing)? on\b", "start", "ban"),
     (r"\b(?:state-of-the-art|cutting-edge|best-in-class|world-class)\b", "", "cap"),
+    (r"\bhere's\s+the\s+thing\b", "", "ban"),
+    (r"\b(?:to\s+be\s+honest|i'm\s+going\s+to\s+be\s+honest)\b", "", "cap"),
+    (r"\blet\s+me\s+be\s+clear\b", "", "ban"),
+    (r"\bthe\s+uncomfortable\s+truth\s+is\b", "", "ban"),
+    (r"\bmake\s+no\s+mistake\b", "", "ban"),
+    (r"\bat\s+its\s+core\b", "", "cap"),
+    (r"\bit\s+turns\s+out\b", "", "cap"),
+    (r"\bdeep\s+dive\b", "close look", "cap"),
+    (r"\bdouble\s+down\s+on\b", "commit to, increase", "cap"),
+    (r"\bcircle\s+back\b", "return, follow up", "cap"),
+    (r"\bon\s+the\s+same\s+page\b", "agreed", "cap"),
+    (r"\btake\s+a\s+step\s+back\b", "pause", "cap"),
+    (r"\blow[- ]hanging\s+fruit\b", "easy wins, quick fixes", "ban"),
+    (r"\bthink\s+outside\s+the\s+box\b", "", "ban"),
+    (r"\bno[- ]brainer\b", "easy choice", "cap"),
+    (r"\b(?:moving\s+forward|going\s+forward),", "from now on", "cap"),
+    (r"\bfor\s+all\s+intents\s+and\s+purposes\b", "", "ban"),
+    (r"\bduring\s+the\s+course\s+of\b", "during", "cap"),
+    (r"\bsubsequent\s+to\b", "after", "cap"),
+    (r"\b(?:with|in)\s+regards?\s+to\b", "about", "cap"),
+    (r"\bplease\s+be\s+advised\s+that\b", "", "ban"),
+    (r"\bwe\s+(?:are\s+pleased|regret)\s+to\s+(?:inform|note|announce)\b", "", "ban"),
+    (r"\bdo\s+not\s+hesitate\s+to\s+(?:contact|reach\s+out|ask)\b", "contact, ask", "ban"),
+    (r"\benclosed\s+(?:herewith|please\s+find)\b", "attached", "ban"),
+    (r"\bpursuant\s+to\b", "under", "cap"),
+    (r"\bthanking\s+you\s+in\s+advance\b", "thanks", "ban"),
+    (r"\b(?:revert|return|refer|reply)\s+back\b", "revert, return, reply", "ban"),
+    (r"\brepeat\s+(?:again|the\s+same)\b", "repeat", "ban"),
+    (r"\b(?:collaborate|combine|merge|integrate|cooperate)\s+together\b", "collaborate, combine, merge", "ban"),
+    (r"\bexact\s+same\b", "same", "cap"),
+    (r"\bvarious\s+different\b", "various, different", "ban"),
+    (r"\bunexpected\s+surprise\b", "surprise", "ban"),
+    (r"\badvance\s+(?:planning|warning|notice|reservations?)\b", "planning, warning, notice", "cap"),
+    (r"\bfuture\s+plans?\b", "plans", "cap"),
+    (r"\b(?:completely|entirely)\s+eliminate\b", "eliminate", "cap"),
+    (r"\babsolutely\s+(?:essential|necessary)\b", "essential, necessary", "cap"),
+    (r"\b(?:sufficient|adequate)\s+enough\b", "sufficient, enough", "ban"),
+    (r"\bconsensus\s+of\s+opinion\b", "consensus", "ban"),
+    (r"\b(?:free\s+gift|added\s+bonus)\b", "gift, bonus", "cap"),
+    (r"\b(?:rectangular|round|circular)\s+in\s+shape\b", "rectangular, round", "ban"),
+    (r"\bthe\s+reason\s+why\b[^.?!]{1,60}\bis\s+(?:because|that)\b", "because", "ban"),
+    (r"\b(?:i\s+would\s+argue\s+that|so\s+to\s+speak|to\s+a\s+certain\s+degree)\b", "", "cap"),
+    (r"\b(?:very|more|most)\s+unique\b", "unique", "ban"),
+    (r"\bseamlessly\b", "", "cap"),
+    (r"\bmeticulously\b", "", "ban"),
+    (r"\bleverag(?:e|es|ed|ing)\b", "use", "cap"),
+    (r"\badditionally,\s", "also", "cap"),
+    (r"\bfoster(?:s|ed|ing)?\s+(?:collaboration|innovation|community|growth|trust)\b", "build, encourage", "cap"),
 ]
 # A phrase written with a straight apostrophe also matches the curly one (today's, today’s).
 PHRASES = [(rx.replace("'", "['’]"), plain, kind) for rx, plain, kind in PHRASES]
@@ -109,20 +203,90 @@ PHRASES = [(rx.replace("'", "['’]"), plain, kind) for rx, plain, kind in PHRAS
 EXAMPLES = {
     "contrast": {
         "hit": [
-            "It is not just an app, it is a guide."
+            "It is not just an app, it is a guide.",
+            "Orbit doesn't just deploy your app; it monitors it too.",
+            "This doesn't mean you lose your data. It means it moves to the cloud.",
+            "Not because it's hard. Because nobody has time.",
+            "The question isn't whether it's fast. It's whether it's reliable.",
+            "The app stops being a viewer and starts being an editor."
         ],
         "miss": [
             "Open Settings to turn on alerts.",
             "If the app is not open, it is safe to update.",
-            "If you do not see the file, it's in the Trash."
+            "If you do not see the file, it's in the Trash.",
+            "We didn't lose the backups; we rotated the keys.",
+            "Just tap Save."
         ]
     },
     "negation list": {
         "hit": [
-            "No ads, no tracking, no fuss."
+            "No ads, no tracking, no fuss.",
+            "Not a library. Not a framework. A compiler."
         ],
         "miss": [
-            "The app shows no ads."
+            "The app shows no ads.",
+            "Do not delete the folder, and do not rename it."
+        ]
+    },
+    "trailing pile-on": {
+        "hit": [
+            "Reports update every hour, ensuring you never miss a change.",
+            "Sync connects your devices, allowing you to work anywhere.",
+            "Backups run silently, highlighting our focus on safety."
+        ],
+        "miss": [
+            "Reports update every hour.",
+            "The tool, running on macOS 14, saves backups locally.",
+            "Before exporting, review the folder list."
+        ]
+    },
+    "colon reveal": {
+        "hit": [
+            "The best part: sync works offline.",
+            "One word: speed.",
+            "Here's the catch: free accounts keep 30 days of history."
+        ],
+        "miss": [
+            "Note: sync runs every hour.",
+            "Engines by language: Google and Bing.",
+            "Next step: choose a folder."
+        ]
+    },
+    "tidy closer": {
+        "hit": [
+            "Sync stays free. Let that sink in.",
+            "The export finishes in two seconds. That's the real win.",
+            "Works on Mac and iPad, and much more!",
+            "Search, redefined."
+        ],
+        "miss": [
+            "The trial period lasts 14 days.",
+            "This change matters because it cuts memory use in half.",
+            "You get much more control over folder names."
+        ]
+    },
+    "dodging is and has": {
+        "hit": [
+            "This CLI serves as the main entrypoint.",
+            "The editor boasts over 50 templates.",
+            "The new design features larger buttons."
+        ],
+        "miss": [
+            "This CLI is the main entrypoint.",
+            "New features ship in version 2.4.",
+            "See Features below for the full list."
+        ]
+    },
+    "abstract subject": {
+        "hit": [
+            "The app allows you to share folders.",
+            "This setting lets users export CSV files.",
+            "The data tells us which screen loads slowest."
+        ],
+        "miss": [
+            "You can share folders.",
+            "Export CSV files from Settings.",
+            "The table shows response times in milliseconds."
         ]
     },
     "roundabout opener": {
@@ -172,7 +336,8 @@ EXAMPLES = {
             "Great question. The export runs once a day.",
             "As an AI, I cannot open your files.",
             "Let me know if you have any other questions.",
-            "I’d be happy to explain the settings."
+            "I’d be happy to explain the settings.",
+            "No problem! Run the command once."
         ],
         "miss": [
             "This guide helps you set up sync.",
@@ -238,12 +403,16 @@ EXAMPLES = {
         "hit": [
             "Just tap Save.",
             "The export is really fast.",
-            "Simply drag the file here."
+            "Simply drag the file here.",
+            "Sync is significantly faster now.",
+            "Importantly, keys stay on your device."
         ],
         "miss": [
             "Tap Save.",
             "The export is fast.",
-            "Drag the file here."
+            "Drag the file here.",
+            "It doesn't just save files.",
+            "Note what is most importantly missing."
         ]
     },
     "there is/are opening": {
@@ -256,6 +425,29 @@ EXAMPLES = {
             "You can share a list three ways.",
             "Put the file there and tap Save.",
             "Where is the export button?"
+        ]
+    },
+    "starts with so": {
+        "hit": [
+            "So let's look at how backups work.",
+            "Tests finished. So, here is the summary."
+        ],
+        "miss": [
+            "So that backups stay small, old logs rotate out.",
+            "So far, sync runs every hour.",
+            "So does the JSON report."
+        ]
+    },
+    "repeated word": {
+        "hit": [
+            "Open the the folder before saving.",
+            "Send the log to to support.",
+            "Save and and close the tab."
+        ],
+        "miss": [
+            "She knew that that approach worked.",
+            "Before the update, they had had two crashes.",
+            "Turn it on on startup."
         ]
     },
     "stock phrase": {
@@ -298,7 +490,55 @@ EXAMPLES = {
             "Rest assured, your notes are safe.",
             "The app utilizes your camera to scan receipts.",
             "Embark on your writing journey.",
-            "A state-of-the-art editor."
+            "A state-of-the-art editor.",
+            "Here's the thing: sync stops when the battery drops below 10%.",
+            "Let me be clear, backups stay local.",
+            "Make no mistake, speed counts here.",
+            "We need to double down on test coverage.",
+            "This is low-hanging fruit for the next release.",
+            "Please be advised that maintenance starts at 02:00 UTC.",
+            "Do not hesitate to contact support.",
+            "Revert back to the previous config if it fails.",
+            "Let's collaborate together on the release notes.",
+            "Both exported lists have the exact same dates.",
+            "This field is absolutely essential for signing in.",
+            "The reason why sync stopped is because the token expired.",
+            "The backup feature is very unique in this price tier.",
+            "Notes sync seamlessly across three Macs.",
+            "Every screen was meticulously tested on iOS 18.",
+            "Leverage the existing cache instead of refetching.",
+            "Additionally, exports now preserve tags.",
+            "New widgets foster collaboration across shared projects.",
+            "To be honest, the old importer was slow.",
+            "The uncomfortable truth is most teams skip backups.",
+            "At its core, this app stores plain Markdown files.",
+            "It turns out the cache expires after an hour.",
+            "Let us do a deep dive into the sync queue.",
+            "We will circle back to billing next week.",
+            "Keep the whole team on the same page.",
+            "Take a step back before renaming those keys.",
+            "We need to think outside the box on storage.",
+            "Turning on two-factor login is a no-brainer.",
+            "Moving forward, exports use UTF-8.",
+            "For all intents and purposes, the files stay identical.",
+            "Several bugs surfaced during the course of testing.",
+            "Errors appeared subsequent to the upgrade.",
+            "Write us with regard to billing changes.",
+            "We are pleased to announce faster search.",
+            "Enclosed please find the invoice.",
+            "Access ends pursuant to the trial limit.",
+            "Thanking you in advance for your reply.",
+            "Do not repeat the same warning twice.",
+            "Try various different layouts first.",
+            "An unexpected surprise after updating.",
+            "Make advance planning for the migration.",
+            "Check our future plans for sync.",
+            "This update will completely eliminate duplicates.",
+            "Sufficient enough space remains on disk.",
+            "There is a consensus of opinion among reviewers.",
+            "Every plan includes a free gift.",
+            "The icon is rectangular in shape.",
+            "I would argue that dark mode saves battery."
         ],
         "miss": [
             "Tap Save to keep your changes.",
@@ -325,7 +565,11 @@ EXAMPLES = {
             "Sync is on by default.",
             "The app uses your camera to scan receipts.",
             "Rotate the photo to landscape.",
-            "The team tested every edge of the editor."
+            "The team tested every edge of the editor.",
+            "Contact support if the upload fails.",
+            "Return to the previous version from Settings.",
+            "Sync stopped because the token expired.",
+            "Exports also preserve tags."
         ]
     }
 }

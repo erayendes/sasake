@@ -35,6 +35,35 @@ class CheckCLI(unittest.TestCase):
         self.assertEqual(result.returncode, code, result.stdout + result.stderr)
         return result
 
+    def test_ignore_is_scoped_and_fenced_examples_do_not_suppress(self):
+        marker = "<!-- sasake-ignore-next-line -->\n"
+        path = self.write("guide.md", marker + "Skip—this  one...\n~~~\n" + marker + "~~~\nCheck—this  line...")
+        out = self.cli("--lang", "en", "--scan", path, "--fix", "--format", "json")
+        self.assertEqual([f["line"] for f in json.loads(out.stdout)["findings"]], [6])
+        self.assertIn("Skip—this  one...", path.read_text())
+        self.assertTrue(path.read_text().endswith("Check—this line…"))
+
+    def test_skip_patterns_and_utf8_rules_like_project_config(self):
+        self.write(".sasake.json", json.dumps({"lang": "en", "skip": ["/docs\\tmp/**"], "rules": "house.json"}))
+        self.write("house.json", "\ufeff" + json.dumps([RULE]))
+        self.write("docs/tmp/skip.md", "Widget.")
+        self.write("docs/a.md", "Widget.")
+        out = self.cli("--scan", "docs/tmp/skip.md", "docs/a.md", "--format", "json")
+        self.assertEqual([f["path"] for f in json.loads(out.stdout)["findings"]], ["docs/a.md"])
+
+    def test_rule_test_rejects_vacuous_cases(self):
+        for samples in ({}, {"project term": {"hit": ["widget"], "miss": []}}):
+            self.write("house.json", json.dumps({"rules": [RULE], "examples": samples}))
+            self.assertIn("project term", self.cli("--test-rule", "house.json", code=2).stderr)
+            self.write(".sasake.json", '{"packs":["house.json"]}')
+            self.assertIn("project term", self.cli("--test-rule", code=2).stderr)
+
+    def test_fix_preserves_bom_and_front_matter(self):
+        header = "\ufeff---\ntitle: Wait  now...\n---\n"
+        path = self.write("draft.md", header + "Try  again...")
+        self.cli("--lang", "en", "--scan", path, "--fix")
+        self.assertEqual(path.read_text(), header + "Try again…")
+
     def test_json_contract(self):
         self.write("guide.md", "# Help\n\nOpen the menu.\n\nJust\nclick—here.\n\n- Not only maps.\n")
         self.write("short.md", "Read this. " * 6)

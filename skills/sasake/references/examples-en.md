@@ -432,6 +432,8 @@ From Strunk's *Elements of Style*: a sentence should have no word it does not ne
 | At this point in time, this feature is only available to users on the Pro plan. | For now, this feature is on the Pro plan only. | "At this point in time" is "now"; "users on" adds nothing |
 | Each and every backup is checked for errors. | Every backup is checked for errors. | "Each and every" says "every" twice |
 | The app has the ability to open files that are in the PDF format. | The app opens PDF files. | "Has the ability to" is the verb; "that are in the … format" is the noun |
+| Revert back to the previous config if sync fails. | Return to the previous config if sync fails. | "Revert back" repeats "back"; "revert" or "return" suffices |
+| Both exported lists contain the exact same items. | Both exported lists contain the same items. | "Exact same" says "same" twice |
 | Tap the button that says Save in order to save your changes. | Tap Save. | The button name and the result are already clear |
 
 ## 11. Put statements in positive form
@@ -454,5 +456,7 @@ Rewritten in our own words; no passage is copied. Ratios are measured data from 
 - [blader/humanizer](https://github.com/blader/humanizer) (MIT)
 - [fsu-langcomp/ai-34-languages](https://github.com/fsu-langcomp/ai-34-languages) (MIT-0/CC0): English lemmas GPT-4.1-mini overuses compared with human news text
 - Wikipedia, [Signs of AI writing](https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing)
+- [hardikpandya/stop-slop](https://github.com/hardikpandya/stop-slop) (MIT): split contrast shapes, openers and emphasis clichés
+- [amperser/proselint](https://github.com/amperser/proselint) (BSD-3-Clause): redundant phrases, commercialese and uncomparables
 - Calques and non-native phrasing: common errors in product English by Turkish, German, Spanish and Indian English speakers, written for this file
 - Sections 10 and 11: William Strunk Jr., *The Elements of Style* (1918, public domain), rules 13 and 11, and the idea of the `writing-clearly-and-concisely` skill; the examples are our own
