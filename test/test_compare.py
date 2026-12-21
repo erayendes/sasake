@@ -75,6 +75,21 @@ class CompareCLI(unittest.TestCase):
                 self.assertEqual(check.compare(old, new, lang), [])
                 self.assertEqual(self.rewrite(lang, old, new), "")
 
+    def test_common_word_at_sentence_start_is_not_a_name(self):
+        # Real wordfreq values: "alice" (4.26) is more frequent than "exports" (4.09).
+        REAL_ZIPF = {"exports": 4.09, "launch": 4.69, "sync": 3.86, "open": 5.48,
+                     "yedekler": 3.11, "notlar": 4.12, "alice": 4.26, "bob": 4.63}
+        # wordfreq ignores case, so "exports" and "Alice" look alike; a first word alone never counts as a name.
+        for lang, old, new in [("en", "Sync works offline.", "Exports work offline."),
+                               ("en", "Open the app.", "Launch the app."),
+                               ("tr", "Notlar hızlı açılır.", "Yedekler hızlı açılır.")]:
+            with self.subTest(new=new), patch.object(check, "zipf", lambda w, l: REAL_ZIPF.get(w)):
+                self.assertEqual(check.compare(old, new, lang), [])
+
+    def test_first_word_counts_as_a_name_when_it_is_one_elsewhere(self):
+        self.assertIn({"severity": "warning", "kind": "dropped name", "value": "Alice"},
+                      check.compare("Alice signed in. Ask Alice.", "Bob signed in.", "en"))
+
     def test_json_contract(self):
         for lang, old, new in [("en", "Wait 5 days.", "Wait 30 days."),
                                ("tr", "5 gün bekleyin.", "30 gün bekleyin.")]:
@@ -114,6 +129,11 @@ class CompareCLI(unittest.TestCase):
 
 
 class CompareTokens(unittest.TestCase):
+    def test_grouped_numbers_preserve_decimals(self):
+        self.assertEqual(check.compare("1,234,567.89", "1234567,89", "en"), [])
+        self.assertEqual(check.compare("1.234,567", "1234.567", "tr"), [])
+        self.assertTrue(check.compare("0.123", "123", "en"))
+
     def test_atomic_facts(self):
         for kind, value in [
             ("number", "1.25"), ("number", "2,5"), ("number", "10.5%"), ("number", "%10,5"),

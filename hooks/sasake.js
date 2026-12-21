@@ -24,14 +24,20 @@ const CHECK = path.join(ROOT, 'skills', 'sasake', 'scripts', 'check.py');
 const HOW = `Use the sasake skill: check the key words in that language with \`uv run -q "${CHECK}" --lang <code> "a|b"\` (add --store <country> for App Store text), use the most common form, write each sentence again from its meaning instead of swapping words, mark machine-like patterns with \`--scan <file>\`, after a rewrite compare the old and new text with \`--compare OLD NEW\` (fix every error), have a fresh reader that never saw the draft read the final text (cold read), and put a "Word choice (<lang>):" block and a "Cold read (<lang>): <reader>, <N> round(s), PASSED|FAILED, <score>/50" line in the commit body.`;
 
 // Paths end users read. Matched against a lower-cased, forward-slash path.
-const USER_FACING = [
+const SPECIFIC_USER_FACING = [
   /(^|\/)readme[^/]*$/, /(^|\/)(changelog|changes|history|news)(\.[a-z]+)?$/,
   /(^|\/)release[-_ ]?notes?[^/]*$/, /whats[-_ ]?new/, /(^|\/)fastlane\/metadata\//,
   /(^|\/)metadata\/.+\.txt$/, /\.(xcstrings|strings|stringsdict|arb|po|xliff|xlf)$/,
-  /(^|\/)res\/values[^/]*\/strings\.xml$/, /(^|\/)(locales?|i18n|l10n|translations)\//,
-  /(^|\/)docs\/.+\.mdx?$/, /(^|\/)(store|app-?store|play-?store|listing)\//,
+  /(^|\/)res\/values[^/]*\/strings\.xml$/, /(^|\/)docs\/.+\.mdx?$/,
 ];
-const SKIP = [/(^|\/)(node_modules|notes|temp|\.git|\.claude)\//];
+const FOLDER_ONLY_USER_FACING = [
+  /(^|\/)(locales?|i18n|l10n|translations)\//,
+  /(^|\/)(store|app-?store|play-?store|listing)\//,
+];
+const USER_FACING = [...SPECIFIC_USER_FACING, ...FOLDER_ONLY_USER_FACING];
+const SKIP_ALWAYS = [/(^|\/)(node_modules|\.git|\.claude)\//];
+const SKIP_IN_PROJECT = [/(^|\/)(node_modules|notes|temp|\.git|\.claude)\//];
+const UNROOTED_CODE_TAIL = /(?:^|\/)(?:src|lib|app|test|tests|spec|cmd|pkg|internal|server|client|packages|scripts|tools|build|dist|out)\/|^(?:package\.json|tsconfig[^/]*\.json|pyproject\.toml|cargo\.toml|go\.mod|makefile|dockerfile|index\.[cm]?[jt]sx?|main\.[cm]?[jt]sx?|app\.[cm]?[jt]sx?)$|\.(?:py|go|rs|java|kt|swift|rb|php|c|cpp|h|hpp|cs|sh|bash|zsh|lock)$/i;
 
 // Project config: .sasake.json at the repository root, found by walking up from a directory.
 // {"lang": "tr", "store": "tr", "rules": ..., "skip": ["glob", ...]}. A broken file counts as none.
@@ -73,18 +79,58 @@ function globRe(glob) {
   return new RegExp(`^${re}$`);
 }
 
+function findProjectRoot(dir) {
+  const start = path.resolve(dir || process.cwd());
+  for (let d = start; ; d = path.dirname(d)) {
+    if (fs.existsSync(path.join(d, CONFIG)) || fs.existsSync(path.join(d, '.git'))) return d;
+    if (path.dirname(d) === d) return null;
+  }
+}
+
+const isAnyAbs = (s) => /^([a-zA-Z]:[\\/]|\\\\|\/|~\/)/.test(s);
+const isForeignAbs = (s) => (process.platform !== 'win32' && /^([a-zA-Z]:[\\/]|\\\\)/.test(s)) || /^~\//.test(s);
+
+function matchesUnrootedUserFacing(n) {
+  if (SPECIFIC_USER_FACING.some((r) => r.test(n))) return true;
+  const m = n.match(/.*\/(?:locales?|i18n|l10n|translations|store|app-?store|play-?store|listing)\/(.+)$/);
+  return Boolean(m && !UNROOTED_CODE_TAIL.test(m[1]));
+}
+
 // 'yes', 'no', or 'skipped' (user-facing by path, but left out by "skip" in .sasake.json).
 // `base` is the folder a relative path starts from (default: the current directory).
 function userFacingState(p, base) {
   const raw = String(p || '');
-  const n = raw.replace(/\\/g, '/').toLowerCase();
-  if (!n || SKIP.some((r) => r.test(n)) || !USER_FACING.some((r) => r.test(n))) return 'no';
-  const abs = path.resolve(base || process.cwd(), raw);
-  const cfg = findConfig(path.dirname(abs));
-  const skip = cfg && Array.isArray(cfg.data.skip) ? cfg.data.skip.filter((s) => typeof s === 'string') : [];
-  if (!skip.length) return 'yes';
-  const rel = path.relative(cfg.root, abs).replace(/\\/g, '/');
-  return skip.some((s) => globRe(s).test(rel)) ? 'skipped' : 'yes';
+  if (!raw) return 'no';
+  const normRaw = raw.replace(/\\/g, '/').replace(/^\.\//, '');
+  if (!isAnyAbs(raw)) {
+    const n = normRaw.toLowerCase();
+    if (!n || SKIP_IN_PROJECT.some((r) => r.test(n)) || !USER_FACING.some((r) => r.test(n))) return 'no';
+    const abs = path.resolve(base || process.cwd(), raw);
+    const cfg = findConfig(path.dirname(abs));
+    const skip = cfg && Array.isArray(cfg.data.skip) ? cfg.data.skip.filter((s) => typeof s === 'string') : [];
+    if (!skip.length) return 'yes';
+    const rel = path.relative(cfg.root, abs).replace(/\\/g, '/');
+    return skip.some((s) => globRe(s).test(rel)) ? 'skipped' : 'yes';
+  }
+  if (!isForeignAbs(raw)) {
+    const abs = path.resolve(raw);
+    const root = findProjectRoot(path.dirname(abs)) || (base ? path.resolve(base) : null);
+    if (root) {
+      const rel = path.relative(root, abs).replace(/\\/g, '/');
+      if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) {
+        const n = rel.toLowerCase();
+        if (SKIP_IN_PROJECT.some((r) => r.test(n)) || !USER_FACING.some((r) => r.test(n))) return 'no';
+        const cfg = findConfig(path.dirname(abs));
+        const skip = cfg && Array.isArray(cfg.data.skip) ? cfg.data.skip.filter((s) => typeof s === 'string') : [];
+        if (!skip.length) return 'yes';
+        const cfgRel = path.relative(cfg.root, abs).replace(/\\/g, '/');
+        return skip.some((s) => globRe(s).test(cfgRel)) ? 'skipped' : 'yes';
+      }
+    }
+  }
+  const n = normRaw.toLowerCase();
+  if (SKIP_ALWAYS.some((r) => r.test(n)) || !matchesUnrootedUserFacing(n)) return 'no';
+  return 'yes';
 }
 
 function isUserFacing(p, base) {
@@ -135,37 +181,45 @@ const PROMPT_EN = makePromptRe(TRIGGERS_EN);
 const PROMPT_TR = makePromptRe(TRIGGERS_TR);
 
 // MCP tools that write store text (App Store Connect, Play Console, CMS...).
-const MCP_WRITE = /^mcp__.*(metadata|locali[sz]ation|whats_?new|release_?notes?|description|listing|changelog|promotional|subtitle|keywords?)/i;
-const MCP_VERB = /(create|update|set|put|patch|edit|write|upload|submit)/i;
+const MCP_WRITE = /^mcp__.*(metadata|locali[sz]ation|whats_?new|release_?notes?|description|listing|changelog|promotional|subtitle|keywords?|app_?name)/i;
+const MCP_VERB = /(?:^|[^a-z0-9])(create|update|modify|set|put|patch|edit|write|upload|submit)(?:$|[^a-z0-9])/i;
+function isMcpWrite(tool) {
+  if (!String(tool || '').startsWith('mcp__')) return false;
+  const snake = String(tool).replace(/([a-z0-9])([A-Z])/g, '$1_$2');
+  return MCP_WRITE.test(snake) && MCP_VERB.test(snake);
+}
 
-const WORD = /^\s*(word choice|kelime seçimi)\b/im;
-const READ = /^\s*(cold read|soğuk okuma)\b/im;
+const PASS_SCORE = 35;
+const upper = (s) => String(s || '').normalize('NFC').replace(/İ/g, 'I').replace(/ı/g, 'i').toUpperCase();
+const WORD_LINE_RE = /^\s*(?:WORD CHOICE|KELIME SEÇIMI|KELIME SECIMI)(?:\s*\([^):\n]*\))?\s*:/;
+const READ_LINE_RE = /^[ \t]*(?:COLD READ|SOĞUK OKUMA|SOGUK OKUMA)(?:\s*\([^):\n]*\))?\s*:\s*\S/;
+const hasWordNote = (msg) => String(msg || '').split(/\r?\n/).some((l) => WORD_LINE_RE.test(upper(l)));
+const hasReadNote = (msg) => String(msg || '').split(/\r?\n/).some((l) => READ_LINE_RE.test(upper(l)));
 // The notes a commit that changes user-facing text still lacks.
-const missing = (msg) => [!WORD.test(msg) && '"Word choice (<lang>):" block', !READ.test(msg) && '"Cold read (<lang>):" line'].filter(Boolean);
+const missing = (msg) => [!hasWordNote(msg) && '"Word choice (<lang>):" block', !hasReadNote(msg) && '"Cold read (<lang>):" line'].filter(Boolean);
 
 // Cold read result lines. New form: "Cold read (<lang>): <reader>, <N> round(s), PASSED|FAILED, <score>/50",
 // or "Cold read (<lang>): none (<why>)". Turkish: "Soğuk okuma (tr): ..., GEÇTİ|KALDI, 41/50", "yok (<why>)".
 // A line without PASSED/FAILED is the old free form: it still passes, so 0.4.0 commits stay valid.
-const READ_LINE = /^[ \t]*(?:cold read|soğuk okuma)\b[^\n:]*:[ \t]*(.*)$/gim;
-const PASS_SCORE = 35;
-const upper = (s) => s.normalize('NFC').replace(/İ/g, 'I').replace(/ı/g, 'i').toUpperCase();
-const PASSED = new Set(['PASSED', 'GEÇTI', 'GECTI']);
-const FAILED = new Set(['FAILED', 'KALDI']);
+const isFailedField = (f) => /^(?:FAILED|KALDI)(?:$|\s|\(|:)/.test(f);
+const isPassedField = (f) => /^(?:PASSED|GEÇTI|GECTI)(?:$|\s|\(|:)/.test(f);
 
 // Each Cold read line as { line, lang, state: 'passed'|'failed'|'none'|'legacy', score, why }.
 function coldReads(msg) {
   const reads = [];
-  for (const m of String(msg || '').matchAll(READ_LINE)) {
-    const line = m[0].trim();
-    const lang = (line.match(/^[^:(]*\(([^)]*)\)/) || [])[1] || null;
-    const rest = m[1].trim();
+  for (const rawLine of String(msg || '').split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!READ_LINE_RE.test(upper(line))) continue;
+    const colon = line.indexOf(':');
+    const lang = (line.slice(0, colon).match(/\(([^)]*)\)/) || [])[1] || null;
+    const rest = line.slice(colon + 1).trim();
     // Quotes and end marks are trimmed: with -m "...", the last field may carry the closing quote.
     const fields = rest.split(',').map((f) => upper(f.replace(/^[\s"'`.;]+|[\s"'`.;]+$/g, '')));
-    const score = (rest.match(/(?:^|[\s,])(\d{1,2})\s*\/\s*50\b/) || [])[1];
+    const score = (rest.match(/(?:^|[\s,(])(\d{1,2})\s*\/\s*50\b/) || [])[1];
     const read = { line, lang, state: 'legacy', score: score === undefined ? null : Number(score), why: null };
     if (/^(none|yok)\b/i.test(rest)) read.state = 'none';
-    else if (fields.some((f) => FAILED.has(f))) { read.state = 'failed'; read.why = 'it says FAILED'; }
-    else if (fields.some((f) => PASSED.has(f))) {
+    else if (fields.some(isFailedField)) { read.state = 'failed'; read.why = 'it says FAILED'; }
+    else if (fields.some(isPassedField)) {
       read.state = 'passed';
       if (read.score !== null && read.score < PASS_SCORE) { read.state = 'failed'; read.why = `it says PASSED, but ${read.score}/50 is under ${PASS_SCORE}/50`; }
     }
@@ -179,8 +233,8 @@ const failedReads = (msg) => coldReads(msg).filter((r) => r.state === 'failed');
 
 // Why a commit is held, for telemetry: a FAILED cold read counts as a cold_read problem.
 function missingKind(msg) {
-  const noWord = !WORD.test(msg);
-  const noRead = !READ.test(msg) || failedReads(msg).length > 0;
+  const noWord = !hasWordNote(msg);
+  const noRead = !hasReadNote(msg) || failedReads(msg).length > 0;
   if (noWord && noRead) return 'both';
   if (noWord) return 'word_choice';
   if (noRead) return 'cold_read';
@@ -251,7 +305,7 @@ function onEdit(input) {
     if (telemetry) telemetry.track('edit_flagged', { file_kind: fileKind(hits[0]), via, agent });
     return context('PostToolUse', `${hits.join(', ')} ${hits.length > 1 ? 'are' : 'is'} read by end users. ${HOW}`);
   }
-  if (MCP_WRITE.test(tool) && MCP_VERB.test(tool)) {
+  if (isMcpWrite(tool)) {
     const telemetry = getTelemetry();
     if (telemetry) telemetry.track('edit_flagged', { file_kind: 'store_metadata', via: 'mcp', agent });
     return context('PostToolUse', `${tool} wrote store or listing text. If its words were not checked, check them now and update. ${HOW}`);
@@ -357,7 +411,7 @@ function mcpWriteReason(tool, ti) {
 
 function onMcpWrite(input) {
   const tool = input.tool_name || '';
-  if (!(tool.startsWith('mcp__') && MCP_WRITE.test(tool) && MCP_VERB.test(tool))) return null;
+  if (!isMcpWrite(tool)) return null;
   // Codex does not support "ask" in PreToolUse yet; there the PostToolUse reminder still runs.
   if (detectAgent(input) === 'codex') return null;
   return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: mcpWriteReason(tool, input.tool_input || {}) } };
@@ -376,12 +430,213 @@ function repoRoot(cwd) {
   return git(cwd, ['rev-parse', '--show-toplevel']).trim() || cwd;
 }
 
-function commitMessage(cmd, cwd) {
-  const file = cmd.match(/(?:-F|--file)[ =]("([^"]+)"|'([^']+)'|(\S+))/);
-  if (file) {
-    try { return fs.readFileSync(path.resolve(cwd, file[2] || file[3] || file[4]), 'utf8'); } catch { return null; }
+// Splits a shell command into [{ tokens, heredoc }] handling quotes, pipelines and heredocs.
+function parseShellCommands(cmd) {
+  const commands = [];
+  let lineCmds = [];
+  let tokens = [];
+  let buf = '';
+  let hasToken = false;
+  let quote = null;
+  let ansiC = false;
+  let pendingHeredocs = [];
+  const s = String(cmd || '');
+  const flushToken = () => {
+    if (hasToken) { tokens.push(buf); buf = ''; hasToken = false; }
+  };
+  const flushCmd = () => {
+    flushToken();
+    if (tokens.length) { lineCmds.push({ tokens, heredoc: null }); tokens = []; }
+  };
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (quote === "'") {
+      if (ansiC && c === '\\' && i + 1 < s.length) {
+        const n = s[++i];
+        buf += n === 'n' ? '\n' : n === 'r' ? '\r' : n === 't' ? '\t' : n;
+      } else if (c === "'") { quote = null; ansiC = false; }
+      else buf += c;
+      continue;
+    }
+    if (quote === '"') {
+      if (c === '\\' && i + 1 < s.length) {
+        const n = s[i + 1];
+        if (n === '\n') i++;
+        else if ('"\\$`'.includes(n)) { buf += n; i++; }
+        else buf += c;
+      } else if (c === '"') quote = null;
+      else buf += c;
+      continue;
+    }
+    if (c === '\\' && i + 1 < s.length) {
+      const n = s[++i];
+      if (n !== '\n') { buf += n; hasToken = true; }
+      continue;
+    }
+    if (c === "'" || c === '"') { quote = c; hasToken = true; continue; }
+    if (c === '$' && s[i + 1] === "'") { quote = "'"; ansiC = true; hasToken = true; i++; continue; }
+    if (c === '#' && !hasToken) {
+      while (i + 1 < s.length && s[i + 1] !== '\n') i++;
+      continue;
+    }
+    if (c === '<' && s[i + 1] === '<' && s[i + 2] !== '<') {
+      flushToken();
+      let j = i + 2;
+      const stripTabs = s[j] === '-';
+      if (stripTabs) j++;
+      while (j < s.length && (s[j] === ' ' || s[j] === '\t')) j++;
+      let tag = '';
+      let tq = null;
+      while (j < s.length) {
+        const tc = s[j];
+        if (tq) { if (tc === tq) { tq = null; j++; } else { tag += tc; j++; } continue; }
+        if (tc === "'" || tc === '"') { tq = tc; j++; continue; }
+        if (tc === '\\' && j + 1 < s.length) { tag += s[j + 1]; j += 2; continue; }
+        if (/[\s;|&<>]/.test(tc)) break;
+        tag += tc; j++;
+      }
+      if (tag) pendingHeredocs.push({ tag, stripTabs });
+      i = j - 1;
+      continue;
+    }
+    if (c === '\n') {
+      flushCmd();
+      if (pendingHeredocs.length) {
+        let pos = i + 1;
+        let firstBody = null;
+        for (const hd of pendingHeredocs) {
+          const lines = [];
+          while (pos <= s.length) {
+            const nl = s.indexOf('\n', pos);
+            const rawLine = nl === -1 ? s.slice(pos) : s.slice(pos, nl);
+            const clean = rawLine.replace(/\r$/, '');
+            const check = hd.stripTabs ? clean.replace(/^\t+/, '') : clean;
+            pos = nl === -1 ? s.length + 1 : nl + 1;
+            if (check === hd.tag) break;
+            lines.push(hd.stripTabs ? clean.replace(/^\t+/, '') : clean);
+          }
+          if (firstBody === null) firstBody = lines.join('\n');
+        }
+        for (const lc of lineCmds) lc.heredoc = firstBody;
+        pendingHeredocs = [];
+        i = pos - 1;
+      }
+      commands.push(...lineCmds);
+      lineCmds = [];
+      continue;
+    }
+    if (c === ';' || c === '&' || c === '|') {
+      flushCmd();
+      if ((c === '&' || c === '|') && s[i + 1] === c) i++;
+      continue;
+    }
+    if (c === ' ' || c === '\t' || c === '\r') { flushToken(); continue; }
+    buf += c;
+    hasToken = true;
   }
-  return /\s(-m|--message)[\s=]|\s-[a-z]*m\b/.test(cmd) ? cmd : null; // the message is inside the command
+  flushCmd();
+  commands.push(...lineCmds);
+  return commands;
+}
+
+const GIT_VAL_OPTS = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--super-prefix', '--exec-path', '--config-env']);
+
+function parseGitCommand(cmdObj, baseCwd) {
+  const { tokens, heredoc } = cmdObj;
+  if (!tokens.length || path.basename(tokens[0]) !== 'git') return null;
+  let cmdCwd = baseCwd;
+  let i = 1;
+  while (i < tokens.length) {
+    const t = tokens[i];
+    if (t === '--') { i++; break; }
+    if (!t.startsWith('-') || t === '-') break;
+    if (t === '-C' && i + 1 < tokens.length) { cmdCwd = path.resolve(cmdCwd, tokens[++i]); i++; continue; }
+    if (t.startsWith('-C') && t.length > 2) { cmdCwd = path.resolve(cmdCwd, t.slice(2)); i++; continue; }
+    const eq = t.indexOf('=');
+    const name = eq === -1 ? t : t.slice(0, eq);
+    if (GIT_VAL_OPTS.has(name) && eq === -1 && i + 1 < tokens.length) i++;
+    i++;
+  }
+  if (i >= tokens.length) return null;
+  return { subcmd: tokens[i], args: tokens.slice(i + 1), cmdCwd, heredoc };
+}
+
+function commitDetails(gitCmd, rawCmd) {
+  const { args, cmdCwd, heredoc } = gitCmd;
+  let fileArg = null;
+  const messages = [];
+  let hasMessageFlag = false;
+  let hasAllFlag = false;
+  let endOpts = false;
+  for (let i = 0; i < args.length; i++) {
+    const t = args[i];
+    if (!endOpts && t === '--') { endOpts = true; continue; }
+    if (endOpts || !t.startsWith('-') || t === '-') continue;
+    if (t === '-F' || t === '--file') {
+      if (i + 1 < args.length) fileArg = args[++i];
+    } else if (t.startsWith('--file=')) {
+      fileArg = t.slice(7);
+    } else if (t === '-m' || t === '--message') {
+      hasMessageFlag = true;
+      if (i + 1 < args.length) messages.push(args[++i]);
+    } else if (t.startsWith('--message=')) {
+      hasMessageFlag = true;
+      messages.push(t.slice(10));
+    } else if (/^-([a-zA-Z]*m)(.*)$/.test(t)) {
+      const m = t.match(/^-([a-zA-Z]*m)(.*)$/);
+      hasMessageFlag = true;
+      if (m[1].includes('a')) hasAllFlag = true;
+      if (m[2]) messages.push(m[2]);
+      else if (i + 1 < args.length) messages.push(args[++i]);
+    } else if (/^-([a-zA-Z]*F)(.*)$/.test(t)) {
+      const m = t.match(/^-([a-zA-Z]*F)(.*)$/);
+      if (m[1].includes('a')) hasAllFlag = true;
+      if (m[2]) fileArg = m[2];
+      else if (i + 1 < args.length) fileArg = args[++i];
+    } else if (t === '--all' || /^-[a-zA-Z]*a[a-zA-Z]*$/.test(t)) {
+      hasAllFlag = true;
+    }
+  }
+  let msg = null;
+  if (fileArg !== null) {
+    if (fileArg === '-') msg = heredoc !== null ? heredoc : rawCmd;
+    else { try { msg = fs.readFileSync(path.resolve(cmdCwd, fileArg), 'utf8'); } catch { msg = null; } }
+  } else if (hasMessageFlag) {
+    msg = messages.join('\n\n');
+  }
+  return { msg, hasAllFlag };
+}
+
+function addUntrackedFiles(addCmd) {
+  let all = false;
+  let updateOnly = false;
+  let force = false;
+  let endOpts = false;
+  const pathspecs = [];
+  for (const t of addCmd.args) {
+    if (!endOpts && t === '--') { endOpts = true; continue; }
+    if (!endOpts && t.startsWith('-') && t !== '-') {
+      if (t === '-A' || t === '--all') all = true;
+      else if (t === '-u' || t === '--update') updateOnly = true;
+      else if (t === '-f' || t === '--force') force = true;
+      else if (/^-[a-zA-Z]+$/.test(t)) {
+        if (t.includes('A')) all = true;
+        if (t.includes('u')) updateOnly = true;
+        if (t.includes('f')) force = true;
+      }
+      continue;
+    }
+    pathspecs.push(t);
+  }
+  if (updateOnly && !all && !pathspecs.length) return [];
+  const lsArgs = ['ls-files', '--full-name', '--others', ...(force ? [] : ['--exclude-standard']), '-z'];
+  if (all && !pathspecs.length) {
+    return git(repoRoot(addCmd.cmdCwd), lsArgs).split('\0').filter(Boolean);
+  }
+  if (pathspecs.length) {
+    return git(addCmd.cmdCwd, [...lsArgs, '--', ...pathspecs]).split('\0').filter(Boolean);
+  }
+  return [];
 }
 
 const listFiles = (hits) => `${hits.slice(0, 5).join(', ')}${hits.length > 5 ? ', ...' : ''}`;
@@ -426,33 +681,58 @@ function missingNote(hits, lacks, failed = []) {
 function onCommit(input) {
   const raw = (input.tool_input || {}).command || '';
   const cmd = Array.isArray(raw) ? raw.join(' ') : String(raw); // Codex passes argv
-  if (!/\bgit\b[^\n|;&]*\bcommit\b/.test(cmd)) return null;
-  const cwd = (input.tool_input || {}).workdir || input.cwd || process.cwd();
-  const msg = commitMessage(cmd, cwd);
-  if (msg === null) return null; // editor commit
-  const kind = missingKind(msg);
-  const telemetry = getTelemetry();
-  if (!kind) {
-    if (telemetry && telemetry.consumeCommitBlocked()) {
-      telemetry.track('commit_passed_after_block', { gate: 'agent' });
+  if (!/\bgit\b/.test(cmd) || !/\bcommit\b/.test(cmd)) return null;
+  let shellCwd = (input.tool_input || {}).workdir || input.cwd || process.cwd();
+  const parsed = Array.isArray(raw) ? [{ tokens: raw.map(String), heredoc: null }] : parseShellCommands(cmd);
+  const addCmds = [];
+  const commitCmds = [];
+  for (const c of parsed) {
+    if (c.tokens[0] === 'cd' && c.tokens[1] && c.tokens[1] !== '-' && !c.tokens[1].startsWith('-')) {
+      shellCwd = path.resolve(shellCwd, c.tokens[1]);
+      continue;
     }
-    return null;
+    const g = parseGitCommand(c, shellCwd);
+    if (!g) continue;
+    if (g.subcmd === 'add') addCmds.push(g);
+    else if (g.subcmd === 'commit') commitCmds.push(g);
   }
-  // Staged files, plus tracked changes when the same command stages them (-a or git add).
-  let files = git(cwd, ['diff', '--cached', '--name-only']);
-  // Also files this same command writes before it stages them: they are not changed yet when the gate runs.
-  if (/\bgit\b[^\n|;&]*\badd\b|\bcommit\b[^\n|;&]*\s-[a-z]*a/.test(cmd)) files += `${git(cwd, ['diff', '--name-only'])}\n${shellWrites(cmd).join('\n')}`;
-  const { hits, skipped } = classify(files.split('\n'), repoRoot(cwd));
-  // No text for end users here: this is not the refused commit coming back, so its flag stays.
-  if (!hits.length) {
-    // Passes, but says so. Only Claude Code is known to show systemMessage; other agents get nothing.
-    return skipped.length && detectAgent(input) === 'claude' ? { systemMessage: skipNote(skipped) } : null;
+  if (!commitCmds.length) return null;
+
+  const telemetry = getTelemetry();
+  let skipMessage = null;
+  let anyChecked = false;
+  for (const cc of commitCmds) {
+    const { msg, hasAllFlag } = commitDetails(cc, cmd);
+    if (msg === null) continue; // editor commit
+    anyChecked = true;
+    const kind = missingKind(msg);
+    if (!kind) continue;
+    const commitCwd = cc.cmdCwd;
+    const root = repoRoot(commitCwd);
+    const files = git(commitCwd, ['diff', '--cached', '--name-only', '-z']).split('\0').filter(Boolean);
+    if (hasAllFlag || addCmds.length) {
+      files.push(...git(commitCwd, ['diff', '--name-only', '-z']).split('\0').filter(Boolean));
+      for (const ac of addCmds) files.push(...addUntrackedFiles(ac));
+      for (const wf of shellWrites(cmd)) {
+        const rel = path.relative(root, path.resolve(commitCwd, wf)).replace(/\\/g, '/');
+        files.push(rel && !rel.startsWith('..') ? rel : wf);
+      }
+    }
+    const { hits, skipped } = classify(files, root);
+    if (!hits.length) {
+      if (skipped.length && detectAgent(input) === 'claude') skipMessage = { systemMessage: skipNote(skipped) };
+      continue;
+    }
+    if (telemetry) {
+      telemetry.markCommitBlocked();
+      telemetry.track('commit_blocked', { missing: kind, gate: 'agent' });
+    }
+    return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: missingNote(hits, missing(msg), failedReads(msg)) } };
   }
-  if (telemetry) {
-    telemetry.markCommitBlocked();
-    telemetry.track('commit_blocked', { missing: kind, gate: 'agent' });
+  if (anyChecked && telemetry && telemetry.consumeCommitBlocked()) {
+    telemetry.track('commit_passed_after_block', { gate: 'agent' });
   }
-  return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: missingNote(hits, missing(msg), failedReads(msg)) } };
+  return skipMessage;
 }
 
 // git commit-msg hook: the same gate for any agent or person. Returns the refusal text, or null.
@@ -468,7 +748,7 @@ function commitMsg(msgFile, cwd = process.cwd()) {
     }
     return null;
   }
-  const { hits, skipped } = classify(git(cwd, ['diff', '--cached', '--name-only']).split('\n'), repoRoot(cwd));
+  const { hits, skipped } = classify(git(cwd, ['diff', '--cached', '--name-only', '-z']).split('\0'), repoRoot(cwd));
   if (!hits.length) {
     if (skipped.length) process.stderr.write(`${skipNote(skipped)}\n`); // passes, but says so
     return null;
@@ -742,6 +1022,7 @@ const HANDLERS = { prompt: onPrompt, edit: onEdit, commit: onCommit, 'mcp-write'
 function run(mode, raw) {
   let input;
   try { input = JSON.parse(raw || '{}'); } catch { return null; }
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
   const handler = HANDLERS[mode];
   return handler ? handler(input) : null;
 }

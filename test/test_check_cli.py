@@ -69,9 +69,9 @@ class CheckCLI(unittest.TestCase):
         self.write("a,b.json", '{\n  "skip—key": [\n    "A—B",\n    "A—B",\n    "10%—off\\nnow"\n  ]\n}')
         args = ("--lang", "en", "--scan", "a,b.json", "--format")
         findings = json.loads(self.cli(*args, "json").stdout)["findings"]
-        self.assertEqual([f["line"] for f in findings], [3, 3, None])
+        self.assertEqual([f["line"] for f in findings], [3, 4, 5])
         self.assertEqual(self.cli(*args, "github").stdout.splitlines()[-1],
-                         "::warning file=a%2Cb.json,title=sasake dash::10%25—off%0Anow")
+                         "::warning file=a%2Cb.json,line=5,title=sasake dash::10%25—off%0Anow")
 
     def test_text_and_exit_codes(self):
         clean = "Ayarlardan bildirimleri açabilirsiniz."
@@ -111,6 +111,14 @@ class CheckCLI(unittest.TestCase):
         self.cli("--lang", "en", "--scan", "help.md", "--fix")
         self.assertEqual(path.read_text(),
                          "[Help](guide.md)  Find this… `a | b\ncode  stays...` now done…\n```a  b...``` Wait …\n")
+
+    def test_fix_only_changes_prose_around_quotes_and_links(self):
+        protected = '“Wait...\r\nstay  here” [diff](../v1...v2) and https://example.org/a...b'
+        path = self.write("guide.md", protected + " then  go...")
+        quote = self.write("quote.md", '"Wait...  here"')
+        self.cli("--lang", "en", "--scan", "guide.md", "quote.md", "--fix")
+        self.assertEqual(path.read_bytes(), (protected + " then go…").encode())
+        self.assertEqual(quote.read_text(), '"Wait...  here"')
 
     def test_fix_json_preserves_keys_escapes_and_layout(self):
         raw = ('{\r\n  "Wait...  now"  : [ "Wait...now", {"x  y..." : "Go   home..."} ],\r\n'

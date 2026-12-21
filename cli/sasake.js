@@ -94,7 +94,9 @@ function gitHook() {
   fs.mkdirSync(dir, { recursive: true });
   fs.copyFileSync(path.join(ROOT, 'hooks', 'sasake.js'), path.join(dir, 'sasake-hook.js'));
   fs.copyFileSync(path.join(ROOT, 'hooks', 'telemetry.js'), path.join(dir, 'sasake-telemetry.js'));
-  fs.writeFileSync(file, `#!/bin/sh\n# sasake: hold commits that change user-facing text without "Word choice" and "Cold read" notes.\n${HOOK_LINE}\n`, { mode: 0o755 });
+  if (!exists(file)) {
+    fs.writeFileSync(file, `#!/bin/sh\n# sasake: hold commits that change user-facing text without "Word choice" and "Cold read" notes.\n${HOOK_LINE}\n`, { mode: 0o755 });
+  }
   console.log(`installed      commit-msg hook  ${file}`);
 }
 

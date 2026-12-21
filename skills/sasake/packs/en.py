@@ -15,10 +15,15 @@ _BUZZ = (r"(?:robust|scalable|seamless|powerful|intuitive|flexible|efficient|rel
 _NOT_PARTICIPLE = r"(?:need|speed|feed|seed|bleed|breed|embed|exceed|proceed|succeed|indeed|shed|hundred|naked|wicked|sacred|kindred|red|bed|wed|led)"
 _IRREGULAR = (r"(?:written|made|done|given|taken|shown|known|seen|built|sent|found|kept|held|left|lost|paid|bought|brought"
               r"|caught|chosen|driven|forgotten|frozen|hidden|broken|spoken|stolen|thrown|drawn|grown|sold|told|meant|run|set)")
+# Words that open a condition or a reason: "If the app is not open, it is safe" states a case, not a contrast.
+_COND = r"(?:if|when|whenever|unless|once|because|since|while|although|though|until|whether)"
 
 # (regex, label, kind): kind "ban" warns even once, "cap" only when a second mark is in the same paragraph.
 SHAPES = [
-    (r"\bnot (just|only|merely)\b|\b(isn't|is not|not)\b[^.?!,]{0,60},\s*(but|it's|it is)\b", "contrast", "ban"),
+    # "not just X", or "X is not Y, it's Z" in a clause that does not open with a condition.
+    (r"\bnot (just|only|merely)\b"
+     r"|(?:^|[.?!;:,\n])(?:(?!\b" + _COND + r"\b)[^.?!,;:\n])*?\b(isn't|is not|not)\b[^.?!,]{0,60},\s*(but|it's|it is)\b",
+     "contrast", "ban"),
     (r"(\b(no|without|zero)\b[^.?!]*){2}", "negation list", "ban"),
     # A sentence that circles before it says anything.
     (_START + r"(?:(?:it is|it['’]s) worth (?:noting|mentioning|pointing out|remembering)"
@@ -46,7 +51,8 @@ SHAPES = [
     # Curly quotes next to straight ones: an opening and closing pair that do not match, or a curly mark among straight apostrophes.
     (r"\"[^\"“”\n]*[“”]|[“”][^\"“”\n]*\"(?!\")|^(?=[\s\S]*[‘’])[\s\S]*\w'\w|^(?=[\s\S]*\w'\w)[\s\S]*[‘’]", "curly quotes", "ban"),
     # Bold on lowercase words in the middle of a sentence, twice or more.
-    (r"\w[^*\n]*\*\*(?-i:[a-z])[^*\n]*\*\*[^*\n]*\*\*(?-i:[a-z])[^*\n]*\*\*", "decorative bold", "ban"),
+    # The scan starts only where a run of text starts (text start, after "*" or a newline), so a long line is read once.
+    (r"(?<![^*\n])[^\w*\n]*\w[^*\n]*\*\*(?-i:[a-z])[^*\n]*\*\*[^*\n]*\*\*(?-i:[a-z])[^*\n]*\*\*", "decorative bold", "ban"),
     # be-verb + past participle.
     (r"\b(?:am|is|are|was|were|be|been|being|isn't|aren't|wasn't|weren't)\s+(?:\w+ly\s+)?(?:(?!" + _NOT_PARTICIPLE + r"\b)\w{2,}ed|"
      + _IRREGULAR + r")\b", "passive voice", "cap"),
@@ -106,7 +112,9 @@ EXAMPLES = {
             "It is not just an app, it is a guide."
         ],
         "miss": [
-            "Open Settings to turn on alerts."
+            "Open Settings to turn on alerts.",
+            "If the app is not open, it is safe to update.",
+            "If you do not see the file, it's in the Trash."
         ]
     },
     "negation list": {

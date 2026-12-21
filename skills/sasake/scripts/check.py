@@ -56,6 +56,7 @@ from collections import Counter
 from contextlib import redirect_stdout
 from fnmatch import fnmatchcase
 from functools import cache
+from io import StringIO
 from pathlib import Path
 
 GA4_MEASUREMENT_ID = "G-90VG46ZDBW"
@@ -255,11 +256,11 @@ def search_volumes(terms: list[str], lang: str) -> dict[str, int] | None:
 
 
 def zipf(term: str, lang: str) -> float | None:
-    """wordfreq score, or None when the language needs the CJK tokenizers (zh, ja, ko)."""
+    """Return None if wordfreq, a tokenizer or the language's word list is unavailable."""
     try:
         from wordfreq import zipf_frequency
         return zipf_frequency(term, lang)
-    except ModuleNotFoundError:
+    except (ModuleNotFoundError, LookupError):
         return None
 
 
@@ -362,9 +363,13 @@ class Paragraph(str):
 def prose_lines(raw: str):
     """Yield original lines and whether they can contain prose."""
     fence = None
+    table = False
+    lines = StringIO(raw, newline="").readlines()
     front = raw.startswith("---\n") or raw.startswith("---\r\n")  # YAML front matter is metadata, not prose
-    for number, line in enumerate(raw.splitlines(keepends=True)):
+    for number, line in enumerate(lines):
         stripped = line.strip()
+        if "|" not in stripped:
+            table = False
         if front:
             if number and stripped == "---":
                 front = False
@@ -373,27 +378,91 @@ def prose_lines(raw: str):
             if stripped.startswith(fence) and not stripped.strip(fence[0]):
                 fence = None
             yield line, False
+        elif line.startswith(("    ", "\t")):
+            yield line, False
         elif m := re.match(r"(`{3,}(?!`)(?=[^`]*$)|~{3,})", LIST_ITEM.sub("", stripped)):
             fence = m.group()
             yield line, False
         else:
-            yield line, bool(stripped) and not stripped.startswith((">", "|"))
+            if "|" in stripped and not table and number + 1 < len(lines):
+                divider = lines[number + 1].strip().strip("|")
+                table = "|" in divider and all(re.fullmatch(r":?-+:?", c.strip()) for c in divider.split("|"))
+            yield line, bool(stripped) and not table and not stripped.startswith((">", "|"))
 
 
 # Only tokenize after json.loads has validated the entire file. A colon identifies a key.
-JSON_STRING = re.compile(r'("(?:[^"\\]|\\.)*")(\s*:)?')
+QUOTED_VALUE = r'"(?:[^"\\]|\\.)*"'
+JSON_STRING = re.compile(rf'({QUOTED_VALUE})(\s*:)?')
+CATALOG_TOKEN = re.compile(JSON_STRING.pattern + r"|[{}\[\]]")
+JSON_SUFFIXES = (".json", ".xcstrings", ".arb")
+
+
+def _read_text(path: Path, *, preserve_newlines: bool = False) -> str:
+    try:
+        with path.open(encoding="utf-8", newline="" if preserve_newlines else None) as stream:
+            return stream.read()
+    except UnicodeDecodeError as error:
+        raise ValueError(f"{path}: {error}") from error
+
+
+def _json_document(raw: str, suffix: str) -> bool:
+    raw = raw.removeprefix("\ufeff")
+    # A standalone quotation in a Markdown file also parses as a JSON string.
+    if suffix not in JSON_SUFFIXES and raw.lstrip().startswith('"'):
+        return False
+    try:
+        json.loads(raw)
+    except (ValueError, RecursionError):
+        return False
+    return True
+
+
+def _json_values(raw: str, catalog: bool = False):
+    """Include keys directly under an xcstrings catalog's top-level strings object."""
+    depth = 0
+    in_strings = False
+    for token in (CATALOG_TOKEN if catalog else JSON_STRING).finditer(raw):
+        if token[1] is None:
+            depth += 1 if token[0] in "[{" else -1
+        elif not token[2]:
+            yield token
+        elif depth == 1:
+            in_strings = json.loads(token[1]) == "strings"
+        elif depth == 2 and in_strings:
+            yield token
+
+
+def _localized_values(raw: str, suffix: str):
+    """Read .strings assignments and gettext translations, including continuation lines."""
+    if suffix == ".strings":
+        pattern = rf'^[ \t]*(?:{QUOTED_VALUE}|[\w.-]+)\s*=\s*({QUOTED_VALUE})\s*;'
+    else:
+        pattern = rf'^[ \t]*msgstr(?:\[\d+\])?[ \t]+({QUOTED_VALUE}(?:\n[ \t]*{QUOTED_VALUE})*)'
+    number, pos = 1, 0
+    for entry in re.finditer(pattern, raw, re.M):
+        number += raw.count("\n", pos, entry.start(1))
+        pos = entry.start(1)
+        parts = []
+        for literal in re.findall(QUOTED_VALUE, entry[1]):
+            try:
+                parts.append(json.loads(literal))
+            except ValueError:  # Some source formats allow escapes outside JSON.
+                parts.append(literal[1:-1])
+        if value := "".join(parts):
+            yield Paragraph(value, number)
 
 
 def texts(path: str) -> list[Paragraph]:
     """Read paragraphs or JSON string values with their first source lines."""
-    return _paragraphs(Path(path).read_text(encoding="utf-8"))
+    return _paragraphs(_read_text(Path(path)), Path(path).suffix.lower())
 
 
-def _paragraphs(raw: str, *, token_lines: bool = False) -> list[Paragraph]:
+def _paragraphs(raw: str, suffix: str = "") -> list[Paragraph]:
+    raw = raw.removeprefix("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
+    if suffix in (".strings", ".po"):
+        return list(_localized_values(raw, suffix))
     out = []
-    try:
-        json.loads(raw)
-    except ValueError:
+    if not _json_document(raw, suffix):
         lines = []
         for number, (line, prose) in enumerate(prose_lines(raw), 1):
             line = line.strip()
@@ -411,21 +480,19 @@ def _paragraphs(raw: str, *, token_lines: bool = False) -> list[Paragraph]:
             out.append(Paragraph(" ".join(lines), start))
         return out
 
-    # An escaped string may have no literal occurrence in the source.
-    first, values = {}, []
     number, pos = 1, 0
-    for token in JSON_STRING.finditer(raw):
-        if not token[2]:
-            number += raw.count("\n", pos, token.start())
-            pos = token.start()
-            value = json.loads(token[1])
-            values.append(Paragraph(value, number) if token_lines else value)
-            if value == token[1][1:-1]:
-                first.setdefault(value, number)
-    # Editors need the actual token position even for repeated or escaped strings.
-    if token_lines:
-        return values
-    return [Paragraph(value, first.get(value)) for value in values]
+    for token in _json_values(raw, suffix == ".xcstrings"):
+        number += raw.count("\n", pos, token.start())
+        pos = token.start()
+        out.append(Paragraph(json.loads(token[1]), number))
+    return out
+
+
+CODE_SPAN = r"(?<!`)(?P<ticks>`+)(?!`).+?(?<!`)(?P=ticks)(?!`)"
+QUOTATION = r'"[^"]*"|“[^”]*”|«[^»]*»|„[^“”]*[“”]'
+EDIT_QUOTE = re.compile(QUOTATION + r"|‘[^’]*’|(?<!\w)'[^'\n]*'(?!\w)")
+URL = r"(?i:https?://|www\.)[^\s<>`\"“”]+"
+LINK_TARGET = r"(?:(?<=\]\()|(?<=\]: ))[^\s()<>]+(?:\([^\s()]*\)[^\s()<>]*)*"
 
 
 def readability(paragraphs: list[str], lang: str) -> int:
@@ -435,7 +502,7 @@ def readability(paragraphs: list[str], lang: str) -> int:
     vowels = re.compile(r"[aeıioöuü]+" if lang == "tr" else r"[aeiouy]+", re.I)
     sentences = words = syllables = 0
     for paragraph in paragraphs:
-        prose = re.sub(r"`[^`]*`", " ", paragraph)
+        prose = re.sub(CODE_SPAN, " ", paragraph, flags=re.S)
         for sentence in re.split(r'[.!?…]+["”»)]*(?:\s+|$)', prose):
             tokens = re.findall(r"[^\W\d_]+(?:['’][^\W\d_]+)*", sentence)
             if tokens:
@@ -450,7 +517,8 @@ def readability(paragraphs: list[str], lang: str) -> int:
 
 
 EDIT_TOKEN = re.compile(
-    r"`+|\|"                              # inline code delimiters and possible table cells
+    rf"(?P<protected>{URL}|{LINK_TARGET})"
+    r"|`+|\|"                             # inline code delimiters and possible table cells
     r"|(?<=\w) {2,}(?=\w)"               # spaces between words
     r"|(?<=\w)\.\.\.(?=\w|\s|[!?\"’”»')\]]|$)"
     r"|(?<=\w )\.\.\.(?=\s*$)"           # a spaced ellipsis at the end
@@ -460,12 +528,19 @@ EDIT_TOKEN = re.compile(
 def mechanical_edits(text: str):
     """Yield offsets in decoded text. Backtick runs must match, even across lines."""
     inline = None
+    quotes = EDIT_QUOTE.finditer(text)
+    quote = next(quotes, None)
     offset = 0
     for line, prose in prose_lines(text):
         if prose:
             pending = []
             table = False
             for m in EDIT_TOKEN.finditer(line):
+                start = offset + m.start()
+                while quote and quote.end() <= start:
+                    quote = next(quotes, None)
+                if m["protected"] or (quote and quote.start() <= start):
+                    continue
                 if m[0].startswith("`"):
                     if inline is None:
                         prefix = line[:m.start()]
@@ -476,7 +551,7 @@ def mechanical_edits(text: str):
                 elif inline is None and m[0] == "|":
                     table = True
                 elif inline is None:
-                    pending.append((offset + m.start(), offset + m.end(), "…" if m[0] == "..." else " "))
+                    pending.append((start, offset + m.end(), "…" if m[0] == "..." else " "))
             if not table:
                 yield from pending
         offset += len(line)
@@ -484,19 +559,15 @@ def mechanical_edits(text: str):
 
 def fix_file(path: str) -> None:
     file = Path(path)
-    raw = file.read_bytes().decode("utf-8")
+    raw = _read_text(file, preserve_newlines=True)
     edits = []
-    try:
-        json.loads(raw)
-    except ValueError:
-        if file.suffix.lower() in (".json", ".xcstrings", ".arb") or re.match(r'^\s*[\[{]\s*"', raw):
+    if not _json_document(raw, file.suffix.lower()):
+        if file.suffix.lower() in JSON_SUFFIXES or re.match(r'^\ufeff?\s*[\[{][\s\[{]*"', raw):
             print(f"{path}: skipped fixes (invalid JSON)", file=sys.stderr)
             return
         edits.extend(mechanical_edits(raw))
     else:
-        for token in JSON_STRING.finditer(raw):
-            if token[2]:
-                continue
+        for token in _json_values(raw):
             value = json.loads(token[1])
             changes = list(mechanical_edits(value))
             if not changes:
@@ -526,8 +597,8 @@ def fix_file(path: str) -> None:
 
 
 def _mask(text: str, *, code: str = "code", quotation: str = '"".') -> str:
-    text = re.sub(r"`[^`]*`", code, text)
-    return re.sub(r'"[^"]*"|“[^”]*”|«[^»]*»|„[^“”]*[“”]', quotation, text)
+    text = re.sub(CODE_SPAN, code, text, flags=re.S)
+    return re.sub(QUOTATION, quotation, text)
 
 
 def rule_matches(text: str, shapes: list, phrases: list):
@@ -595,8 +666,8 @@ def doc_marks(paragraphs: list[str], lang: str, kind: str | None) -> list[str]:
 
 def read_json(path: Path):
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except ValueError as error:
+        return json.loads(path.read_text(encoding="utf-8-sig"))
+    except (ValueError, RecursionError) as error:
         raise ValueError(f"{path}: {error}") from error
 
 
@@ -671,6 +742,8 @@ def load_glossary(path: Path, lang: str) -> list[tuple[str, set[str]]]:
 
 def matches_glob(path: str, pattern: str) -> bool:
     """Match whole path components. Only ** can cross a slash."""
+    if pattern.endswith("/"):
+        pattern += "**"
     parts = path.split("/")
     glob = pattern.removeprefix("./").split("/")
 
@@ -762,7 +835,7 @@ def store_groups(path: Path, raw: str, lang: str):
     if limit is None:
         return
 
-    value = raw.removesuffix("\n")
+    value = raw.replace("\r\n", "\n").replace("\r", "\n").removesuffix("\n")
     units = value.encode("utf-8") if field == "keywords" else value
     if len(units) > limit:
         # Point at the first line that crosses the limit.
@@ -786,7 +859,7 @@ def _keyword_groups(folder: Path, value: str, locale: str):
     for name in ("name.txt", "subtitle.txt"):
         sibling = folder / name
         if sibling.is_file():
-            indexed.update(re.findall(r"\w+", fold(sibling.read_text(encoding="utf-8"))))
+            indexed.update(re.findall(r"\w+", fold(_read_text(sibling))))
     seen = set()
     lines = value.split("\n")
     for match in re.finditer(r"[^,\s][^,]*", value):
@@ -822,15 +895,14 @@ def scan_groups(paragraphs: list[Paragraph], lang: str, kind: str | None, shapes
 
 
 def file_groups(path: str, lang: str, kind: str | None, shapes: packs.Rules | dict, raw: str | None = None):
-    in_editor = raw is not None
     if raw is None:
-        raw = Path(path).read_text(encoding="utf-8")
+        raw = _read_text(Path(path))
     field_name = None
     if kind == "store" and (isinstance(shapes, dict) or "store" in shapes.scoped):
         file = Path(path).absolute()
         field_name = file.stem
         yield from store_groups(file, raw, lang)
-    yield from scan_groups(_paragraphs(raw, token_lines=in_editor), lang, kind, shapes, field_name)
+    yield from scan_groups(_paragraphs(raw, Path(path).suffix.lower()), lang, kind, shapes, field_name)
 
 
 def scan_findings(path: str, paragraph: Paragraph | None, labels: dict):
@@ -894,8 +966,8 @@ _MONTH_EN = (r"Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Ju
              r"Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?")
 _MONTH_TR = r"Ocak|Şubat|Mart|Nisan|Mayıs|Haziran|Temmuz|Ağustos|Eylül|Ekim|Kasım|Aralık"
 _COMPARE_TOKEN = re.compile(
-    r"(?P<code>(?<!`)(?P<ticks>`+)(?!`).+?(?<!`)(?P=ticks)(?!`))"
-    r"|(?P<URL>(?i:https?://|www\.)[^\s<>`\"“”]+)"
+    rf"(?P<code>{CODE_SPAN})"
+    rf"|(?P<URL>{URL}|{LINK_TARGET})"
     r"|(?P<date>\b(?:\d{4}-\d{2}-\d{2}"
     rf"|(?i:(?:{_MONTH_EN})\.?[ \t]+\d{{1,2}}(?:,?[ \t]+\d{{4}})?"
     rf"|\d{{1,2}}[ \t]+(?:{_MONTH_TR})(?:[ \t]+\d{{4}})?))\b)"
@@ -917,7 +989,7 @@ def _markers(word: str, lang: str, negations: Counter, modals: Counter) -> None:
     """Count equivalent inflections together, keeping a cue for the warning."""
     if lang == "en":
         word = word.lower().replace("’", "'")
-        if word in ("not", "no", "never", "without"):
+        if word in ("not", "no", "never", "without", "nothing", "nobody", "none"):
             negations[word] += 1
         elif word.endswith("n't") or word == "cannot":
             negations["not" if word == "cannot" else "n't"] += 1
@@ -961,7 +1033,9 @@ def _comparison_parts(text: str, lang: str):
                 value = re.split("['’]", value)[0]
             if value not in _PRODUCTS and (not value[0].isupper() or (lang == "en" and value == "I")):
                 continue
-            kind = "initial" if initial and value not in _PRODUCTS else "name"
+            kind = "name"
+            if initial and value not in _PRODUCTS:
+                kind = "initial"  # wordfreq ignores case, so a first word alone never proves a name
             if (not initial and facts and facts[-1][0] in ("name", "initial")
                     and text[previous_end:match.start()].isspace()):
                 kind, previous = facts.pop()
@@ -990,9 +1064,15 @@ def compare(old: str, new: str, lang: str) -> list[dict]:
     old_parts, old_neg, old_mod = _comparison_parts(old, lang)
     new_parts, new_neg, new_mod = _comparison_parts(new, lang)
     names = {value for parts in (old_parts, new_parts) for kind, value in _facts(parts, set()) if kind == "name"}
-    def key(fact):  # 12,5 and 12.5 are the same number: Turkish and English only swap the separator
+    def key(fact):
         kind, value = fact
-        return (kind, value.replace(",", ".")) if kind == "number" else fact
+        if kind != "number":
+            return fact
+        # Treat consistent groups of three as thousands before normalizing decimals.
+        grouped = re.fullmatch(r"[+-]?%?[1-9]\d{0,2}([.,])\d{3}(?:\1\d{3})*(?:(?!\1)[.,]\d+)?%?", value)
+        if grouped:
+            value = value.replace(grouped[1], "")
+        return kind, value.replace(",", ".")
 
     before = {key(f): f for f in _facts(old_parts, names)}
     after = {key(f): f for f in _facts(new_parts, names)}
@@ -1372,7 +1452,12 @@ def word_table(sets: list[str], lang: str, root: Path, config: dict, *, store: s
         if near:
             lines.append("  ~ close call: decide by meaning first")
         if any(r["zipf"] is None for r in rows):
-            lines.append('  zipf needs the CJK tokenizers: uv run --with "wordfreq[cjk]" check.py ...')
+            if "wordfreq" not in sys.modules:
+                lines.append("  zipf needs wordfreq. Run with uv run check.py ...")
+            elif lang.lower() in ("zh", "ja", "ko"):
+                lines.append('  zipf needs the CJK tokenizers: uv run --with "wordfreq[cjk]" check.py ...')
+            else:
+                lines.append(f"  zipf has no word list for {lang}.")
         lines.append("")
     return "\n".join(lines) + "\n"
 
@@ -1461,6 +1546,7 @@ def valid_arguments(schema: dict, args: dict) -> bool:
 def call_tool(name: str, args: dict) -> str:
     if name == "explain_pattern":
         return explain_pattern(args["label"])
+    args = {**args, "lang": args["lang"].lower()}
     if name == "compare_texts":
         return findings_json(compare(**args))
     root, config = project_config([])
@@ -1517,6 +1603,7 @@ def mcp_response(request) -> dict | None:
 def serve_mcp() -> None:
     # Even incidental output from a library must stay off the protocol stream.
     protocol = sys.stdout
+    version = MCP_VERSIONS[0]
     with redirect_stdout(sys.stderr):
         for line in sys.stdin.buffer:
             try:
@@ -1524,7 +1611,12 @@ def serve_mcp() -> None:
             except (ValueError, RecursionError):
                 response = rpc_error(None, -32700, "Parse error")
             else:
-                response = mcp_response(request)
+                if version == "2025-03-26" and isinstance(request, list) and request:
+                    response = [reply for item in request if (reply := mcp_response(item)) is not None] or None
+                else:
+                    response = mcp_response(request)
+                    if response and "protocolVersion" in response.get("result", {}):
+                        version = response["result"]["protocolVersion"]
             if response is not None:
                 print(json.dumps(response), file=protocol, flush=True)
 
@@ -1547,7 +1639,7 @@ def lsp_diagnostics(uri: str, text: str) -> list[dict]:
                 if merged.get(label) != "ban":
                     merged[label] = level
         groups = by_line.values()
-    lines = text.splitlines() or [""]
+    lines = re.split(r"\r\n?|\n", text)
     diagnostics = []
     for paragraph, labels in groups:
         # Anchor document-wide notices to the first line. LSP positions count UTF-16 units.
@@ -1576,10 +1668,19 @@ def lsp_frames(stream):
         size = headers.get(b"content-length", b"")
         if not size.isdigit():
             return
-        length = int(size)
-        body = stream.read(length)
-        if len(body) != length:
+        size = size.lstrip(b"0") or b"0"
+        if len(size) > len(str(sys.maxsize)):
             return
+        length = int(size)
+        if length > sys.maxsize:
+            return
+        # Never request an allocation based solely on an untrusted header.
+        body = bytearray()
+        while len(body) < length:
+            chunk = stream.read(min(length - len(body), 65536))
+            if not chunk:
+                return
+            body.extend(chunk)
         try:
             yield json.loads(body)
         except (ValueError, RecursionError):
@@ -1714,7 +1815,7 @@ def main() -> int | None:
         if a.compare:
             if a.sets or a.kind or a.strict or a.fix or a.rules or a.format == "github":
                 p.error("use --compare OLD NEW [--lang LANG] [--format text|json]")
-            old, new = (Path(path).read_text(encoding="utf-8") for path in a.compare)
+            old, new = (_read_text(Path(path)) for path in a.compare)
             if not a.offline:
                 _telemetry_track("check_run", {"lang": _telemetry_lang(a.lang), "store": "false",
                                                "scan": "false", "compare": "true"})

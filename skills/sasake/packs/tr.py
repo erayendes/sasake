@@ -11,7 +11,9 @@ _BUZZ = r"(?:hızlı|güçlü|kolay|güvenli|sezgisel|yenilikçi|akıllı|esnek|
 
 # (regex, label, kind): kind "ban" warns even once, "cap" only when a second mark is in the same paragraph.
 SHAPES = [
-    (r"\bdeğil(dir)?,\s*\w|\b(sadece|yalnızca)\b[^.?!]*\bdeğil\b", "contrast", "ban"),
+    # "X değil, Y", unless Y is an instruction ("Şifre doğru değil, tekrar deneyin."): a polite imperative at the
+    # end of the clause and no "bir" before it.
+    (r"\bdeğil(dir)?,\s*(?=[^.?!…\n]*\bbir\b|(?![^.?!…\n]*?\b(?!için\b)\w+[ıiuü]n\s*(?:[.?!…\n]|$)))\w|\b(sadece|yalnızca)\b[^.?!]*\bdeğil\b", "contrast", "ban"),
     (r"(\b(yok|olmadan)\b[^.?!]*){2}|(\w+s[ıiuü]z\b[^.?!]*){2}", "negation list", "ban"),
     (r"\b(?:sadece|yalnızca)\b[^.!?,;]{1,80}\b\w+(?:makla|mekle)\s+kalma(?:z|yıp|dı|mış|maktadır)\b",
      "paired benefits", "ban"),
@@ -139,7 +141,8 @@ EXAMPLES = {
             "Sadece bir uygulama değil, aynı zamanda bir rehber."
         ],
         "miss": [
-            "Ayarlardan bildirimleri açabilirsiniz."
+            "Ayarlardan bildirimleri açabilirsiniz.",
+            "Şifre doğru değil, tekrar deneyin."
         ]
     },
     "negation list": {
