@@ -26,6 +26,10 @@ class ScanTests(unittest.TestCase):
         path.write_text(text, encoding="utf-8")
         return str(path)
 
+    def test_front_matter_skipped(self):
+        path = self.write("SKILL.md", "---\nname: x\ndescription: One, two, three, four, five words in a long list.\n---\n\nBody text.\n")
+        self.assertEqual([str(p) for p in check.texts(path)], ["Body text."])
+
     def test_paragraph_boundaries(self):
         path = self.write("guide.md", """The first
   line wraps.

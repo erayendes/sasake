@@ -55,6 +55,13 @@ README.md: negation list: No setup, no waiting.
 
 The scan only warns. It skips quotations, quote blocks, code and tables. It checks each paragraph as a whole: a weak pattern (Cap in the table) counts only if the scan flags another match in the same paragraph. The scan also checks the whole file. It warns if every sentence is about the same length, or if too many Turkish sentences end in -mektedir or -maktadır. Use `--kind readme|changelog|store|ui|docs` to set the text type. By default, the scan uses the file path to find the type. It skips both length checks for UI strings and the rhythm check for store text.
 
+For each mark, the scan shows the line where the paragraph starts. `--format json` prints the results as one JSON object for scripts, and `--format github` prints them as GitHub annotations. The exit code is 0 by default. Add `--strict` to exit with 1 if the scan marks anything. `--fix` replaces `...` with `…` and removes extra spaces in place. It never touches code, tables, JSON keys, dashes or quotes. `--rules FILE` adds your own patterns from a JSON list.
+
+```bash
+uv run check.py --lang en --scan README.md --format json
+uv run check.py --lang en --scan README.md --format github --strict
+```
+
 Before writing, the agent also reviews examples of words and sentences in [Turkish](skills/sasake/references/examples-tr.md) and [English](skills/sasake/references/examples-en.md), with machine-like wording shown alongside natural alternatives.
 
 Lists only catch what someone has seen before. So the last step is a **cold read**. A second agent that hasn't seen the draft, ideally from a different model family, reads only the final text as a user would. It flags every line a native speaker wouldn't write that way and suggests a natural rewrite for each. The writer makes those edits, and a new reader checks the text again. The prompt and the rules are in [references/cold-read.md](skills/sasake/references/cold-read.md).
@@ -75,9 +82,9 @@ Rules in a prompt get lost in long sessions. The hooks keep them in place:
 |---|---|---|
 | Prompt | You ask for a changelog, What's New, README, store text, UI copy, a translation | Brings the skill into context |
 | Edit | The agent writes a user-facing file, or a store/listing MCP tool | Short reminder with the exact command |
-| Commit | `git commit` changes user-facing files and the message has no `Word choice` block or no `Cold read` line | Holds the commit and says why |
+| Commit | `git commit` changes user-facing files and the message has no `Word choice` block or no `Cold read` line | Holds the commit and lists each missing step, with an example line |
 
-A commit with no word choice in it (a typo, a link, a version number) passes with `Word choice: none (typo fix)` and `Cold read: none (typo fix)`.
+A commit that changes no wording, such as a typo fix, a new link or a version bump, passes with `Word choice: none (typo fix)` and `Cold read: none (typo fix)`. Do not skip the gate with `--no-verify`. The GitHub Action below checks every commit again on the server.
 
 User-facing files: `README*`, `CHANGELOG*`, release notes, What's New, `fastlane/metadata/`, `.xcstrings`, `.strings`, `strings.xml`, `.arb`, `.po`, `.xliff`, `locales/`, `i18n/`, `l10n/`, `docs/**/*.md`.
 
@@ -89,10 +96,59 @@ User-facing files: `README*`, `CHANGELOG*`, release notes, What's New, `fastlane
 | Codex (CLI and app) | yes | all three | `codex plugin marketplace add erayendes/sasake` then `codex plugin add sasake@sasake`; trust the hooks in `/hooks` |
 | Antigravity, Gemini CLI, Cursor, any Agent Skills agent | yes | commit gate through git | `npx sasake install`, then `npx sasake git-hook` in each repo |
 | Any agent, or a person | - | commit gate | `npx sasake git-hook` in the repo |
+| GitHub, on every pull request | - | commit gate and sentence scan | GitHub Action, see below |
+| [pre-commit](https://pre-commit.com) | - | commit gate and sentence scan | `.pre-commit-config.yaml`, see below |
 
 `npx sasake git-hook` adds a git `commit-msg` hook, so the commit gate works whoever writes the commit. `npx sasake where` shows where the skill is installed; `npx sasake uninstall` removes it.
 
 The word check needs [uv](https://docs.astral.sh/uv/). The hooks need Node.js.
+
+### GitHub Action
+
+The Action runs the commit gate on the server. It checks every commit in the pull request, including commits made with `--no-verify`. It also scans the changed user-facing files and marks sentences on the lines where they appear.
+
+```yaml
+on: pull_request
+jobs:
+  sasake:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - uses: erayendes/sasake@v0.4.0
+```
+
+Keep `fetch-depth: 0`. The gate needs every commit in the pull request, and a shallow checkout has only the last one. The scan reports warnings. Add `with: { strict: 'true' }` to the sasake step to make those warnings fail the job. GitHub's own `setup-node` is the only action it uses, and it installs uv with pip.
+
+### pre-commit
+
+```yaml
+repos:
+  - repo: https://github.com/erayendes/sasake
+    rev: v0.4.0
+    hooks:
+      - id: sasake-scan
+      - id: sasake-commit-msg
+```
+
+Then run `pre-commit install --hook-type pre-commit --hook-type commit-msg`. `sasake-commit-msg` runs the commit gate. `sasake-scan` marks sentences in staged user-facing files and reports them as warnings. It runs when `lang` is set in `.sasake.json`.
+
+## Project settings: .sasake.json
+
+Put a `.sasake.json` file in the root of your repository. All keys are optional.
+
+```json
+{
+  "lang": "tr",
+  "store": "tr",
+  "rules": "sasake-rules.json",
+  "skip": ["vendor/**", "docs/legacy/**"]
+}
+```
+
+- `lang` and `store` are the defaults for `--lang` and `--store`. A flag you pass wins.
+- `rules` adds your own patterns to `--scan`. Set it to a file path or to the list of patterns itself. Each rule looks like `{"name": "...", "regex": "...", "lang": "en", "kind": "ban"}`. `kind` is `ban` or `cap`, `lang` can be `any`, and `fix` is optional.
+- `skip` lists files that `--scan` and the hooks leave out. The globs are relative to the repository root, and `**` matches any number of folders. The git hook and the GitHub Action print the files they left out.
 
 ## Limits
 

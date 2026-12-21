@@ -63,4 +63,6 @@ A typo fix, a link, a version number or any edit with no word choice needs no ch
 The plugin's hooks keep this from being forgotten:
 - **Prompt:** a request that mentions a changelog, What's New, README, store text or UI copy brings this skill into context.
 - **Edit:** writing a user-facing file (or a store/metadata MCP tool) brings a short reminder.
-- **Commit:** `git commit` that changes user-facing files without a `Word choice` (or `Kelime seçimi`) block and a `Cold read` (or `Soğuk okuma`) line is held, with the reason; add them, or `Word choice: none (<why>)` and `Cold read: none (<why>)`, and commit again.
+- **Commit:** `git commit` that changes user-facing files without a `Word choice` (or `Kelime seçimi`) block and a `Cold read` (or `Soğuk okuma`) line is held. The refusal lists what is missing, step by step, with an example line for each. Do those steps, add the notes to the commit message (or `Word choice: none (<why>)` and `Cold read: none (<why>)`), and commit again.
+- **Never bypass the gate** with `--no-verify` or by committing outside the hooks. Fix the commit message instead. The server check (`sasake.js ci`, the GitHub Action) runs the same test on every commit in the pull request and fails it.
+- **`.sasake.json`** at the repository root can set `lang`, `store`, `rules` and `skip`. Files matched by `skip` are not checked; do not add a `skip` entry to get a commit through.

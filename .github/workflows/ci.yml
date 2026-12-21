@@ -47,3 +47,16 @@ jobs:
           printf 'Sadece bir uygulama değil, aynı zamanda bir rehber.\n\nAyarlardan bildirimleri açabilirsiniz.\n' > scan.md
           out=$(uv run -q skills/sasake/scripts/check.py --lang tr --scan scan.md)
           echo "$out" | grep -q 'contrast' && ! echo "$out" | grep -q 'açabilirsiniz'
+
+  gate:
+    # The repo's own Action on its own pull requests: every commit that changes user-facing
+    # text needs a "Word choice" block and a "Cold read" line.
+    name: Commit gate
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: ./

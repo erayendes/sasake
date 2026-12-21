@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-// sasake hooks. One file, three events: `prompt` (UserPromptSubmit), `edit` (PostToolUse),
+// sasake hooks. One file, three agent events: `prompt` (UserPromptSubmit), `edit` (PostToolUse),
 // `commit` (PreToolUse on Bash). Reads the hook JSON on stdin, writes hook JSON on stdout.
+// Also: `commit-msg FILE` (git hook), `ci [BASE] [HEAD]` (server gate), `scan FILE...` (pre-commit).
 'use strict';
-const { execFileSync } = require('node:child_process');
+const { execFileSync, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -31,10 +32,77 @@ const USER_FACING = [
 ];
 const SKIP = [/(^|\/)(node_modules|notes|temp|\.git|\.claude)\//];
 
-function isUserFacing(p) {
-  const n = String(p || '').replace(/\\/g, '/').toLowerCase();
-  return !!n && !SKIP.some((r) => r.test(n)) && USER_FACING.some((r) => r.test(n));
+// Project config: .sasake.json at the repository root, found by walking up from a directory.
+// {"lang": "tr", "store": "tr", "rules": ..., "skip": ["glob", ...]}. A broken file counts as none.
+const CONFIG = '.sasake.json';
+const configCache = new Map();
+
+function findConfig(dir) {
+  const start = path.resolve(dir || process.cwd());
+  if (configCache.has(start)) return configCache.get(start);
+  let found = null;
+  for (let d = start; ; d = path.dirname(d)) {
+    const file = path.join(d, CONFIG);
+    if (fs.existsSync(file)) {
+      try {
+        const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+        if (data && typeof data === 'object' && !Array.isArray(data)) found = { root: d, data };
+      } catch { /* broken file: ignored here, check.py reports it */ }
+      break;
+    }
+    if (fs.existsSync(path.join(d, '.git')) || path.dirname(d) === d) break; // repository root or disk root
+  }
+  configCache.set(start, found);
+  return found;
 }
+
+// Glob relative to the repo root: '**' crosses '/', '*' and '?' do not, '**/' may match no folder.
+function globRe(glob) {
+  let g = String(glob).replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\//, '');
+  if (g.endsWith('/')) g += '**';
+  let re = '';
+  for (let i = 0; i < g.length; i++) {
+    const c = g[i];
+    if (c === '*' && g[i + 1] === '*') {
+      if (g[i + 2] === '/') { re += '(?:.*/)?'; i += 2; } else { re += '.*'; i += 1; }
+    } else if (c === '*') re += '[^/]*';
+    else if (c === '?') re += '[^/]';
+    else re += c.replace(/[.+^${}()|[\]\\]/g, '\\$&');
+  }
+  return new RegExp(`^${re}$`);
+}
+
+// 'yes', 'no', or 'skipped' (user-facing by path, but left out by "skip" in .sasake.json).
+// `base` is the folder a relative path starts from (default: the current directory).
+function userFacingState(p, base) {
+  const raw = String(p || '');
+  const n = raw.replace(/\\/g, '/').toLowerCase();
+  if (!n || SKIP.some((r) => r.test(n)) || !USER_FACING.some((r) => r.test(n))) return 'no';
+  const abs = path.resolve(base || process.cwd(), raw);
+  const cfg = findConfig(path.dirname(abs));
+  const skip = cfg && Array.isArray(cfg.data.skip) ? cfg.data.skip.filter((s) => typeof s === 'string') : [];
+  if (!skip.length) return 'yes';
+  const rel = path.relative(cfg.root, abs).replace(/\\/g, '/');
+  return skip.some((s) => globRe(s).test(rel)) ? 'skipped' : 'yes';
+}
+
+function isUserFacing(p, base) {
+  return userFacingState(p, base) === 'yes';
+}
+
+// Splits paths into user-facing hits and the ones .sasake.json "skip" leaves out.
+function classify(files, base) {
+  const hits = [];
+  const skipped = [];
+  for (const f of new Set(files.filter(Boolean))) {
+    const s = userFacingState(f, base);
+    if (s === 'yes') hits.push(f);
+    else if (s === 'skipped') skipped.push(f);
+  }
+  return { hits, skipped };
+}
+
+const skipNote = (skipped) => `sasake: ${CONFIG} "skip" leaves out ${skipped.length} user-facing file(s), so the gate does not check them: ${skipped.slice(0, 5).join(', ')}${skipped.length > 5 ? ', ...' : ''}`;
 
 function fileKind(p) {
   const n = String(p || '').replace(/\\/g, '/').toLowerCase();
@@ -132,9 +200,11 @@ function onEdit(input) {
   const tool = input.tool_name || '';
   const ti = input.tool_input || {};
   const agent = detectAgent(input);
-  const direct = [ti.file_path, ti.notebook_path].filter(Boolean).filter(isUserFacing);
-  const patched = patchFiles(ti).filter(isUserFacing);
-  const shelled = shellWrites(ti.command).filter(isUserFacing);
+  const base = ti.workdir || input.cwd || process.cwd();
+  const facing = (p) => isUserFacing(p, base);
+  const direct = [ti.file_path, ti.notebook_path].filter(Boolean).filter(facing);
+  const patched = patchFiles(ti).filter(facing);
+  const shelled = shellWrites(ti.command).filter(facing);
   const hits = [...new Set([...direct, ...patched, ...shelled])];
   if (hits.length) {
     const via = tool.startsWith('mcp__') ? 'mcp'
@@ -161,6 +231,11 @@ function git(cwd, args) {
   }
 }
 
+// Paths from git are relative to the repository root, whatever folder the command runs in.
+function repoRoot(cwd) {
+  return git(cwd, ['rev-parse', '--show-toplevel']).trim() || cwd;
+}
+
 function commitMessage(cmd, cwd) {
   const file = cmd.match(/(?:-F|--file)[ =]("([^"]+)"|'([^']+)'|(\S+))/);
   if (file) {
@@ -169,8 +244,29 @@ function commitMessage(cmd, cwd) {
   return /\s(-m|--message)[\s=]|\s-[a-z]*m\b/.test(cmd) ? cmd : null; // the message is inside the command
 }
 
+const listFiles = (hits) => `${hits.slice(0, 5).join(', ')}${hits.length > 5 ? ', ...' : ''}`;
+
+// The refusal: what is missing, then each step to add it, with an example line.
 function missingNote(hits, lacks) {
-  return `sasake: this commit changes text end users read (${hits.slice(0, 5).join(', ')}${hits.length > 5 ? ', ...' : ''}) but its message has no ${lacks.join(' and no ')}. ${HOW} For an edit with no word choice (typo, link, version), add "Word choice: none (<why>)" and "Cold read: none (<why>)". Then commit again.`;
+  const noWord = lacks.some((l) => /Word choice/.test(l));
+  const noRead = lacks.some((l) => /Cold read/.test(l));
+  const steps = [];
+  if (noWord) {
+    steps.push(`Check the key words in that language: uv run -q "${CHECK}" --lang <code> "a|b" (add --store <country> for App Store text). Use the most common form, and write each sentence again from its meaning.`);
+    steps.push('Add a "Word choice (<lang>):" block to the commit message body (with -F, in that file), one line per word you chose. Example:\n     Word choice (en):\n     - utilize → use (3.75 → 5.81)');
+  }
+  if (noRead) {
+    steps.push('Give the final text to a fresh reader that never saw the draft (cold read), and apply what it flags. Mark machine-like sentences first with --scan <file>.');
+    steps.push('Add a "Cold read (<lang>):" line to the same commit message body. Example:\n     Cold read (en): fresh subagent, 1 round, OK');
+  }
+  steps.push('For an edit with no word choice (typo, link, version), write these two lines instead:\n     Word choice: none (typo fix)\n     Cold read: none (typo fix)');
+  steps.push('Then commit again with the new message.');
+  return [
+    `sasake: this commit changes text end users read (${listFiles(hits)}) but its message has no ${lacks.join(' and no ')}.`,
+    'To fix it:',
+    ...steps.map((s, i) => `  ${i + 1}. ${s}`),
+    'Do not bypass this with --no-verify. The server check (sasake ci) runs the same test on every commit in the pull request and fails it.',
+  ].join('\n');
 }
 
 function onCommit(input) {
@@ -192,9 +288,12 @@ function onCommit(input) {
   let files = git(cwd, ['diff', '--cached', '--name-only']);
   // Also files this same command writes before it stages them: they are not changed yet when the gate runs.
   if (/\bgit\b[^\n|;&]*\badd\b|\bcommit\b[^\n|;&]*\s-[a-z]*a/.test(cmd)) files += `${git(cwd, ['diff', '--name-only'])}\n${shellWrites(cmd).join('\n')}`;
-  const hits = [...new Set(files.split('\n').filter(isUserFacing))];
+  const { hits, skipped } = classify(files.split('\n'), repoRoot(cwd));
   // No text for end users here: this is not the refused commit coming back, so its flag stays.
-  if (!hits.length) return null;
+  if (!hits.length) {
+    // Passes, but says so. Only Claude Code is known to show systemMessage; other agents get nothing.
+    return skipped.length && detectAgent(input) === 'claude' ? { systemMessage: skipNote(skipped) } : null;
+  }
   if (telemetry) {
     telemetry.markCommitBlocked();
     telemetry.track('commit_blocked', { missing: kind, gate: 'agent' });
@@ -214,13 +313,139 @@ function commitMsg(msgFile, cwd = process.cwd()) {
     }
     return null;
   }
-  const hits = git(cwd, ['diff', '--cached', '--name-only']).split('\n').filter(isUserFacing);
-  if (!hits.length) return null;
+  const { hits, skipped } = classify(git(cwd, ['diff', '--cached', '--name-only']).split('\n'), repoRoot(cwd));
+  if (!hits.length) {
+    if (skipped.length) process.stderr.write(`${skipNote(skipped)}\n`); // passes, but says so
+    return null;
+  }
   if (telemetry) {
     telemetry.markCommitBlocked();
     telemetry.track('commit_blocked', { missing: kind, gate: 'git_hook' });
   }
   return missingNote(hits, lacks);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Server gate: `ci [BASE] [HEAD]`. The same test as commit-msg, on every commit of a range, so a
+// commit made with --no-verify or by a tool without the hook still fails the pull request.
+
+const out = (line) => fs.writeSync(1, `${line}\n`); // sync, so lines keep their order next to child output
+// GitHub workflow commands: encode '%', CR and LF in the message, and also ':' and ',' in a property.
+const escData = (s) => String(s).replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
+const escProp = (s) => escData(s).replace(/:/g, '%3A').replace(/,/g, '%2C');
+
+function gitOut(cwd, args) {
+  return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024, timeout: 60000 });
+}
+function gitTry(cwd, args) {
+  try { return gitOut(cwd, args).trim(); } catch { return ''; }
+}
+const isCommit = (cwd, ref) => typeof ref === 'string' && !!ref && !ref.startsWith('-') && !/^0+$/.test(ref) && !!gitTry(cwd, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]);
+
+function readEvent(env) {
+  try { return JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH, 'utf8')) || {}; } catch { return {}; }
+}
+
+// BASE and HEAD: the arguments; else the pull request in GITHUB_EVENT_PATH; else the pushed range;
+// else the merge-base with origin/$GITHUB_BASE_REF or origin/main. null when nothing resolves.
+function ciRange(cwd, args, env) {
+  const event = env.GITHUB_EVENT_PATH ? readEvent(env) : {};
+  const pr = event.pull_request || {};
+  const head = args[1] || [pr.head && pr.head.sha].find((r) => isCommit(cwd, r)) || 'HEAD';
+  let base = args[0] || [pr.base && pr.base.sha, !event.pull_request && event.before].find((r) => isCommit(cwd, r));
+  if (!base) {
+    for (const ref of [env.GITHUB_BASE_REF && `origin/${env.GITHUB_BASE_REF}`, 'origin/main']) {
+      if (ref && (base = gitTry(cwd, ['merge-base', ref, head]))) break;
+    }
+  }
+  if (!isCommit(cwd, base) || !isCommit(cwd, head)) return null;
+  return { base, head };
+}
+
+const hasUv = () => spawnSync('uv', ['--version'], { stdio: 'ignore' }).status === 0;
+const configLang = (dir) => {
+  const cfg = findConfig(dir);
+  return cfg && typeof cfg.data.lang === 'string' && cfg.data.lang.trim() ? cfg.data.lang.trim() : null;
+};
+
+// Scans the user-facing files changed in the range. Returns 1 only when strict and the scan marks something.
+function ciScan(root, files, strict) {
+  const present = files.filter((f) => fs.existsSync(path.join(root, f)));
+  if (!present.length) return 0;
+  const lang = configLang(root);
+  if (!lang) {
+    out(`::notice title=sasake::The sentence scan was skipped: ${CONFIG} has no "lang". Add one, for example {"lang": "en"}, to scan the changed files.`);
+    return 0;
+  }
+  if (!hasUv()) {
+    out('::notice title=sasake::The sentence scan was skipped: uv is not on PATH.');
+    return 0;
+  }
+  const args = ['run', '-q', CHECK, '--lang', lang, '--format', 'github', ...(strict ? ['--strict'] : []), '--scan', ...present];
+  const r = spawnSync('uv', args, { cwd: root, stdio: ['ignore', 'inherit', 'inherit'] });
+  if (r.status === 0) return 0;
+  if (r.status === 1 && strict) return 1;
+  out(`::warning title=sasake::The sentence scan could not run (exit ${r.status === null ? r.signal : r.status}). Run it locally: uv run -q check.py --lang ${lang} --scan <file>`);
+  return strict ? 1 : 0;
+}
+
+function ci(args = [], cwd = process.cwd(), env = process.env) {
+  const root = gitTry(cwd, ['rev-parse', '--show-toplevel']);
+  if (!root) {
+    out('::error title=sasake::Not a git repository. Check out the code first (actions/checkout with fetch-depth: 0).');
+    return 2;
+  }
+  const range = ciRange(root, args, env);
+  if (!range) {
+    out(`::error title=sasake::Could not find the commits to check${args.length ? ` (${args.join(' ')})` : ''}. Check out with fetch-depth: 0, or pass BASE and HEAD.`);
+    return 2;
+  }
+  const { base, head } = range;
+  const short = (sha) => sha.slice(0, 7);
+  const shas = gitOut(root, ['rev-list', '--reverse', '--no-merges', `${base}..${head}`]).split('\n').filter(Boolean);
+  const changed = new Set();
+  const skippedAll = new Set();
+  let facing = 0;
+  let failed = 0;
+  for (const sha of shas) {
+    const files = gitOut(root, ['diff-tree', '--no-commit-id', '--name-only', '-r', '-z', '--root', sha]).split('\0');
+    const { hits, skipped } = classify(files, root);
+    skipped.forEach((f) => skippedAll.add(f));
+    if (!hits.length) continue;
+    facing++;
+    hits.forEach((f) => changed.add(f));
+    const [subject, ...body] = gitOut(root, ['log', '-1', '--format=%s%x00%B', sha]).split('\0');
+    const lacks = missing(body.join('\0'));
+    if (!lacks.length) continue;
+    failed++;
+    out(`::error title=${escProp(`sasake: commit ${short(sha)} lacks word notes`)}::${escData(
+      `${short(sha)} "${subject}" changes text end users read (${listFiles(hits)}) but its message has no ${lacks.join(' and no ')} (missing: ${missingKind(body.join('\0'))}). `
+      + 'Add them to the commit message body (git commit --amend for the last commit, git rebase -i for an older one), then push again. '
+      + 'For an edit with no word choice, write "Word choice: none (<why>)" and "Cold read: none (<why>)". Do not bypass this check.')}`);
+  }
+  if (skippedAll.size) out(`::notice title=sasake::${escData(skipNote([...skippedAll]))}`);
+  out(`sasake: ${shas.length} commit(s) in ${short(base)}..${short(head)}, ${facing} change user-facing text, ${failed} lack word notes.`);
+  const strict = env.SASAKE_STRICT === '1' || env.SASAKE_STRICT === 'true';
+  const scan = ciScan(root, [...changed], strict);
+  return failed || scan ? 1 : 0;
+}
+
+// pre-commit `sasake-scan`: marks machine-like sentences in the staged user-facing files. Warns only.
+function scanFiles(files, cwd = process.cwd()) {
+  const root = repoRoot(cwd);
+  const { hits } = classify(files, cwd);
+  if (!hits.length) return 0;
+  const lang = configLang(root);
+  if (!lang) {
+    process.stderr.write(`sasake: sentence scan skipped. Add "lang" to ${CONFIG}, for example {"lang": "en"}.\n`);
+    return 0;
+  }
+  if (!hasUv()) {
+    process.stderr.write('sasake: sentence scan skipped. It needs uv: https://docs.astral.sh/uv/\n');
+    return 0;
+  }
+  spawnSync('uv', ['run', '-q', CHECK, '--lang', lang, '--scan', ...hits], { cwd, stdio: ['ignore', 'inherit', 'inherit'] });
+  return 0;
 }
 
 const HANDLERS = { prompt: onPrompt, edit: onEdit, commit: onCommit };
@@ -235,6 +460,10 @@ function run(mode, raw) {
 if (require.main === module && process.argv[2] === 'commit-msg') {
   const why = commitMsg(process.argv[3]);
   if (why) { process.stderr.write(`${why}\n`); process.exit(1); }
+} else if (require.main === module && process.argv[2] === 'ci') {
+  process.exitCode = ci(process.argv.slice(3));
+} else if (require.main === module && process.argv[2] === 'scan') {
+  process.exitCode = scanFiles(process.argv.slice(3));
 } else if (require.main === module) {
   let raw = '';
   process.stdin.on('data', (d) => (raw += d));
@@ -244,4 +473,4 @@ if (require.main === module && process.argv[2] === 'commit-msg') {
   });
 }
 
-module.exports = { run, isUserFacing, fileKind, commitMsg };
+module.exports = { run, isUserFacing, userFacingState, findConfig, fileKind, commitMsg, missingNote, ci };

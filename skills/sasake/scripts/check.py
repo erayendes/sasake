@@ -25,20 +25,26 @@ shown as '-' and the rest still count; --offline uses wordfreq only.
 --scan checks each paragraph for sentence patterns and stock phrases. One strong mark
 or two weak marks trigger a warning. It also flags uniform sentence lengths and frequent
 Turkish -makta or -mekte endings across a file. Use --kind to override the file type
-inferred from the path. See references/sentences.md.
+inferred from the path. Choose --format text, json or github. With --strict, a scan
+exits with status 1 if it finds marks. Usage errors exit with status 2. Use --fix to
+tidy ellipses and spaces in place. Add patterns with --rules FILE. A .sasake.json
+file can set lang, store, rules and skip globs. See references/sentences.md.
 """
 from __future__ import annotations
 
 import argparse, base64, hashlib, json, math, os, platform, re, statistics, subprocess, sys, threading, time, urllib.parse, urllib.request, uuid
+from fnmatch import fnmatchcase
+from functools import cache
 from pathlib import Path
 
 GA4_MEASUREMENT_ID = "G-90VG46ZDBW"
 GA4_API_SECRET = "Xilr3v8wTcCsnjaKJDbG3g"
-DEFAULT_VERSION = "0.3.0"
+DEFAULT_VERSION = "0.4.0"
 _TELEMETRY_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 _TELEMETRY_MAX_PARAMS = 25
 _TELEMETRY_MAX_LEN = 100
 _TELEMETRY_TIMEOUT = 1.5
+_SCAN_DEFAULTS = {"format": "text", "strict": "false", "fix": "false", "rules": "false"}
 
 CACHE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "sasake"
 TTL = 30 * 86400
@@ -191,7 +197,7 @@ LONG_SENTENCE = "long sentence, many commas"
 KINDS = ("readme", "changelog", "store", "ui", "docs")
 TR_DENSITY_LIMIT = 0.30
 RHYTHM_CV_LIMIT = 0.30
-LIST_ITEM = re.compile(r"^(?:[-*]|\d+\.)\s+")
+LIST_ITEM = re.compile(r"^(?:[-*+]|\d+[.)])\s+")
 
 
 def file_kind(path: str) -> str | None:
@@ -212,42 +218,152 @@ def file_kind(path: str) -> str | None:
     return None
 
 
-def texts(path: str) -> list[str]:
-    """Return JSON string values or paragraphs outside code fences, tables and blockquotes."""
+class Paragraph(str):
+    """Keep the string interface for callers that only need the prose."""
+
+    def __new__(cls, text: str, line: int | None):
+        paragraph = super().__new__(cls, text)
+        paragraph.line = line
+        return paragraph
+
+
+def prose_lines(raw: str):
+    """Yield original lines and whether they can contain prose."""
+    fence = None
+    front = raw.startswith("---\n") or raw.startswith("---\r\n")  # YAML front matter is metadata, not prose
+    for number, line in enumerate(raw.splitlines(keepends=True)):
+        stripped = line.strip()
+        if front:
+            if number and stripped == "---":
+                front = False
+            yield line, False
+        elif fence:
+            if stripped.startswith(fence) and not stripped.strip(fence[0]):
+                fence = None
+            yield line, False
+        elif m := re.match(r"(`{3,}(?!`)(?=[^`]*$)|~{3,})", LIST_ITEM.sub("", stripped)):
+            fence = m.group()
+            yield line, False
+        else:
+            yield line, bool(stripped) and not stripped.startswith((">", "|"))
+
+
+# Only tokenize after json.loads has validated the entire file. A colon identifies a key.
+JSON_STRING = re.compile(r'("(?:[^"\\]|\\.)*")(\s*:)?')
+
+
+def texts(path: str) -> list[Paragraph]:
+    """Read paragraphs or JSON string values with their first source lines."""
     raw = Path(path).read_text(encoding="utf-8")
+    out = []
     try:
-        data = json.loads(raw)
+        json.loads(raw)
     except ValueError:
-        out, lines = [], []
-        fence = None
-        for line in raw.splitlines():
+        lines = []
+        for number, (line, prose) in enumerate(prose_lines(raw), 1):
             line = line.strip()
-            if fence:
-                if line.startswith(fence):
-                    fence = None
-                continue
-            if line.startswith(("```", "~~~")):
-                fence = line[:3]
-            skip = not line or fence is not None or line.startswith((">", "|"))
-            heading = line.startswith("#")
-            if lines and (skip or heading or LIST_ITEM.match(line)):
-                out.append(" ".join(lines))
+            heading = prose and line.startswith("#")
+            if lines and (not prose or heading or LIST_ITEM.match(line)):
+                out.append(Paragraph(" ".join(lines), start))
                 lines = []
             if heading:
-                out.append(line)
-            elif not skip:
+                out.append(Paragraph(line, number))
+            elif prose:
+                if not lines:
+                    start = number
                 lines.append(line)
         if lines:
-            out.append(" ".join(lines))
+            out.append(Paragraph(" ".join(lines), start))
         return out
-    out, stack = [], [data]
-    while stack:
-        v = stack.pop()
-        if isinstance(v, str):
-            out.append(v)
-        elif isinstance(v, (dict, list)):
-            stack.extend(v.values() if isinstance(v, dict) else v)
-    return out
+
+    # An escaped string may have no literal occurrence in the source.
+    first, values = {}, []
+    number, pos = 1, 0
+    for token in JSON_STRING.finditer(raw):
+        if not token[2]:
+            number += raw.count("\n", pos, token.start())
+            pos = token.start()
+            value = json.loads(token[1])
+            values.append(value)
+            if value == token[1][1:-1]:
+                first.setdefault(value, number)
+    return [Paragraph(value, first.get(value)) for value in values]
+
+
+EDIT_TOKEN = re.compile(
+    r"`+|\|"                              # inline code delimiters and possible table cells
+    r"|(?<=\w) {2,}(?=\w)"               # spaces between words
+    r"|(?<=\w)\.\.\.(?=\w|\s|[!?\"’”»')\]]|$)"
+    r"|(?<=\w )\.\.\.(?=\s*$)"           # a spaced ellipsis at the end
+)
+
+
+def mechanical_edits(text: str):
+    """Yield offsets in decoded text. Backtick runs must match, even across lines."""
+    inline = None
+    offset = 0
+    for line, prose in prose_lines(text):
+        if prose:
+            pending = []
+            table = False
+            for m in EDIT_TOKEN.finditer(line):
+                if m[0].startswith("`"):
+                    if inline is None:
+                        prefix = line[:m.start()]
+                        if (len(prefix) - len(prefix.rstrip("\\"))) % 2 == 0:
+                            inline = m[0]
+                    elif inline == m[0]:
+                        inline = None
+                elif inline is None and m[0] == "|":
+                    table = True
+                elif inline is None:
+                    pending.append((offset + m.start(), offset + m.end(), "…" if m[0] == "..." else " "))
+            if not table:
+                yield from pending
+        offset += len(line)
+
+
+def fix_file(path: str) -> None:
+    file = Path(path)
+    raw = file.read_bytes().decode("utf-8")
+    edits = []
+    try:
+        json.loads(raw)
+    except ValueError:
+        if file.suffix.lower() in (".json", ".xcstrings", ".arb") or re.match(r'^\s*[\[{]\s*"', raw):
+            print(f"{path}: skipped fixes (invalid JSON)", file=sys.stderr)
+            return
+        edits.extend(mechanical_edits(raw))
+    else:
+        for token in JSON_STRING.finditer(raw):
+            if token[2]:
+                continue
+            value = json.loads(token[1])
+            changes = list(mechanical_edits(value))
+            if not changes:
+                continue
+            # Preserve escape spelling and whitespace outside the exact edited spans.
+            start = token.start() + 1
+            source = token[1][1:-1]
+            if "\\" in source:
+                offsets = [m.start() for m in re.finditer(r"\\u[\da-fA-F]{4}|\\.|.", source)]
+                if len(offsets) != len(value):  # e.g. a UTF-16 surrogate pair
+                    continue
+                offsets.append(len(source))
+                changes = [(offsets[i], offsets[j], repl) for i, j, repl in changes]
+            edits.extend((start + i, start + j, repl) for i, j, repl in changes)
+
+    if edits:
+        parts, pos = [], 0
+        for i, j, repl in edits:
+            parts.extend((raw[pos:i], repl))
+            pos = j
+        parts.append(raw[pos:])
+        file.write_bytes("".join(parts).encode("utf-8"))
+        dots = sum(repl == "…" for _, _, repl in edits)
+        spaces = len(edits) - dots
+        print(f"{path}: fixed {dots} {'ellipsis' if dots == 1 else 'ellipses'}, "
+              f"{spaces} {'run' if spaces == 1 else 'runs'} of spaces", file=sys.stderr)
 
 
 def _mask(text: str, *, code: str = "code", quotation: str = '"".') -> str:
@@ -255,10 +371,10 @@ def _mask(text: str, *, code: str = "code", quotation: str = '"".') -> str:
     return re.sub(r'"[^"]*"|“[^”]*”|«[^»]*»|„[^“”]*[“”]', quotation, text)
 
 
-def find(text: str, lang: str) -> list[tuple[str, str]]:
+def find(text: str, lang: str, shapes: dict = SHAPES) -> list[tuple[str, str]]:
     """Every shape and stock phrase in one text as (label, kind), before any paragraph rule."""
     text = _mask(text)
-    found = [(label, kind) for rx, label, kind in SHAPES["any"] + SHAPES.get(lang, []) if re.search(rx, text, re.I)]
+    found = [(label, kind) for rx, label, kind in shapes["any"] + shapes.get(lang, []) if re.search(rx, text, re.I)]
     for rx, plain, kind in PHRASES.get(lang, []):
         if m := re.search(rx, text, re.I):
             found.append((f"stock phrase: {m.group(0).lower()}" + (f" (try: {plain})" if plain else ""), kind))
@@ -301,22 +417,157 @@ def doc_marks(paragraphs: list[str], lang: str, kind: str | None) -> list[str]:
     return warnings
 
 
-def scan(paths: list[str], lang: str, kind: str | None = None) -> None:
+def read_json(path: Path):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except ValueError as error:
+        raise ValueError(f"{path}: {error}") from error
+
+
+def project_config(paths: list[str]) -> tuple[Path, dict]:
+    starts = [Path.cwd()] + [Path(path).resolve().parent for path in paths]
+    for start in dict.fromkeys(starts):
+        for root in (start, *start.parents):
+            path = root / ".sasake.json"
+            if path.exists():
+                config = read_json(path)
+                if not isinstance(config, dict):
+                    raise ValueError(f"{path}: expected a JSON object")
+                for key in ("lang", "store"):
+                    if key in config and (not isinstance(config[key], str) or not config[key].strip()):
+                        raise ValueError(f"{path}: {key} must be a nonempty string")
+                skip = config.get("skip", [])
+                if not isinstance(skip, list) or not all(isinstance(g, str) for g in skip):
+                    raise ValueError(f"{path}: skip must be a list of globs")
+                return root, config
+            if (root / ".git").exists():
+                break
+    return Path.cwd(), {}
+
+
+def matches_glob(path: str, pattern: str) -> bool:
+    """Match whole path components. Only ** can cross a slash."""
+    parts = path.split("/")
+    glob = pattern.removeprefix("./").split("/")
+
+    @cache
+    def match(i, j):
+        if j == len(glob):
+            return i == len(parts)
+        if glob[j] == "**":
+            return match(i, j + 1) or (i < len(parts) and match(i + 1, j))
+        return i < len(parts) and fnmatchcase(parts[i], glob[j]) and match(i + 1, j + 1)
+
+    return match(0, 0)
+
+
+def skipped(path: str, root: Path, globs: list[str]) -> bool:
+    if not globs:
+        return False
+    try:
+        relative = Path(path).resolve().relative_to(root).as_posix()
+    except ValueError:
+        return False
+    return any(matches_glob(relative, glob) for glob in globs)
+
+
+def load_shapes(root: Path, config: dict, rules_file: str | None) -> tuple[dict, dict]:
+    shapes = {lang: list(entries) for lang, entries in SHAPES.items()}
+    hints = {("any", LONG_SENTENCE): "Try splitting sentences over 20 words with three or more commas."}
+    sources = []
+    if "rules" in config:
+        rules = config["rules"]
+        if isinstance(rules, str):
+            path = root / rules
+            sources.append((path, read_json(path)))
+        else:
+            sources.append((root / ".sasake.json", rules))
+    if rules_file is not None:
+        sources.append((rules_file, read_json(Path(rules_file))))
+    for source, rules in sources:
+        if not isinstance(rules, list):
+            raise ValueError(f"{source}: expected a JSON list of rules")
+        for i, rule in enumerate(rules, 1):
+            where = f"{source}: rule {i}"
+            if not isinstance(rule, dict):
+                raise ValueError(f"{where} must be an object")
+            for key in ("name", "regex", "lang", "kind"):
+                if not isinstance(rule.get(key), str) or not rule[key].strip():
+                    raise ValueError(f"{where}: {key} must be a nonempty string")
+            if rule["kind"] not in ("ban", "cap"):
+                raise ValueError(f"{where}: kind must be ban or cap")
+            if not isinstance(rule.get("fix", ""), str):
+                raise ValueError(f"{where}: fix must be a string")
+            try:
+                re.compile(rule["regex"], re.I)
+            except (re.error, OverflowError) as error:
+                raise ValueError(f"{where}: invalid regex: {error}") from error
+            shapes.setdefault(rule["lang"], []).append((rule["regex"], rule["name"], rule["kind"]))
+            if rule.get("fix"):
+                hints[rule["lang"], rule["name"]] = rule["fix"]
+    return shapes, hints
+
+
+def github_escape(value: str, *, prop: bool = False) -> str:
+    value = value.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    return value.replace(":", "%3A").replace(",", "%2C") if prop else value
+
+
+def scan_groups(paragraphs: list[Paragraph], lang: str, kind: str | None, shapes: dict):
+    """Keep labels together for text output. A ban takes precedence over a cap."""
+    for paragraph in paragraphs:
+        labels = {}
+        for label, level in find(paragraph, lang, shapes):
+            if kind == "ui" and label == LONG_SENTENCE:
+                continue
+            if labels.get(label) != "ban":
+                labels[label] = level
+        if len(labels) >= 2 or "ban" in labels.values():
+            yield paragraph, labels
+    for warning in doc_marks(paragraphs, lang, kind):
+        yield None, {warning: "ban"}
+
+
+def scan(paths: list[str], lang: str, kind: str | None = None, *, output: str | None = None,
+         fix: bool = False, shapes: dict = SHAPES, hints: dict | None = None) -> int:
+    """Count marked paragraphs and document warnings. Legacy callers omit line numbers."""
+    findings = []
     n = 0
     for path in paths:
-        current_kind = kind or file_kind(path)
-        paragraphs = texts(path)
-        for t in paragraphs:
-            found = find(t, lang)
-            if current_kind == "ui":
-                found = [mark for mark in found if mark[0] != LONG_SENTENCE]
-            if len(found) >= 2 or any(level == "ban" for _, level in found):
-                n += 1
-                print(f"{path}: {', '.join(label for label, _ in found)}: {t[:120]}")
-        for warning in doc_marks(paragraphs, lang, current_kind):
+        if fix:
+            fix_file(path)
+        suggestions = {}
+        for paragraph, labels in scan_groups(texts(path), lang, kind or file_kind(path), shapes):
             n += 1
-            print(f"{path}: {warning}")
-    print(f"{n} marked. Rewrite each from its meaning, or keep it if it is right (references/sentences.md)." if n else "No marks. Still read the text out loud.")
+            line = paragraph.line if paragraph is not None else None
+            if output in (None, "text"):
+                location = f"{path}:{line}" if output and line else path
+                excerpt = f": {paragraph[:120]}" if paragraph is not None else ""
+                print(f"{location}: {', '.join(labels)}{excerpt}")
+                if hints:
+                    for label in labels:
+                        if hint := hints.get((lang, label)) or hints.get(("any", label)):
+                            suggestions[label] = hint
+            else:
+                for label, level in labels.items():
+                    findings.append({"path": path, "line": line, "label": label,
+                                     "text": str(paragraph) if paragraph is not None else label,
+                                     "severity": "warning" if level == "ban" else "notice"})
+        for label, hint in suggestions.items():
+            print(f"{path}: {label}. {hint}")
+
+    if output == "json":
+        print(json.dumps({"version": 1, "findings": findings}, ensure_ascii=False))
+    elif output == "github":
+        for finding in findings:
+            location = "file=" + github_escape(finding["path"], prop=True)
+            if finding["line"] is not None:
+                location += f",line={finding['line']}"
+            title = github_escape(finding["label"], prop=True)
+            print(f"::{finding['severity']} {location},title=sasake {title}::{github_escape(finding['text'])}")
+    else:
+        print(f"{n} marked. Rewrite each from its meaning, or keep it if it is right (references/sentences.md)." if n else "No marks. Still read the text out loud.")
+    return n
 
 
 def _telemetry_package_info() -> tuple[Path | None, str]:
@@ -458,6 +709,8 @@ def _telemetry_build_payload(
         "session_id": session_id,
         "engagement_time_msec": 1,
     }
+    if name == "check_run" and params and params.get("scan") == "true":
+        common.update(_SCAN_DEFAULTS)
     merged = _telemetry_sanitize_params({**common, **(params or {})})
     return {
         "client_id": cid,
@@ -591,7 +844,7 @@ def _telemetry_self_check() -> None:
     print("check.py telemetry self-check passed")
 
 
-def main() -> None:
+def main() -> int | None:
     if len(sys.argv) >= 3 and sys.argv[1] == "--_telemetry-send":
         _telemetry_send(sys.argv[2])
         return
@@ -600,7 +853,7 @@ def main() -> None:
         return
     sys.stdout.reconfigure(encoding="utf-8")  # Windows consoles default to cp1252 and fail on ğ, ş, ı
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--lang", required=True, help="ISO 639-1 language code: tr, en, de, ...")
+    p.add_argument("--lang", help="ISO 639-1 language code: tr, en, de, ...")
     p.add_argument("--store", metavar="COUNTRY", help="also check App Store search hints, e.g. us, tr, de")
     p.add_argument("--storefront", type=int, help="App Store storefront id for a country not in the list")
     p.add_argument("--region", help="search region for autocomplete (default: the language's main country)")
@@ -608,12 +861,32 @@ def main() -> None:
     p.add_argument("--offline", action="store_true", help="wordfreq only, no network")
     p.add_argument("--scan", nargs="+", metavar="FILE", help="mark sentence shapes in these files instead")
     p.add_argument("--kind", choices=KINDS, help="override the file type inferred for each scanned path")
+    p.add_argument("--format", choices=("text", "json", "github"), default="text", help="scan output (default: text)")
+    p.add_argument("--strict", action="store_true", help="exit 1 if the scan finds marks")
+    p.add_argument("--fix", action="store_true", help="fix ellipses and extra spaces before scanning")
+    p.add_argument("--rules", metavar="FILE", help="add sentence patterns from a JSON list")
     p.add_argument("sets", nargs="*", help='candidate sets: "word a|word b"')
     a = p.parse_args()
-    if a.scan:
-        _telemetry_track("check_run", {"lang": _telemetry_lang(a.lang), "store": "false", "scan": "true",
-                                       "kind": a.kind or "auto"})
-        return scan(a.scan, a.lang, a.kind)
+    try:
+        root, config = project_config(a.scan or [])
+        if a.lang is None:
+            a.lang = config.get("lang")
+        if not a.lang:
+            p.error("provide --lang or set lang in .sasake.json")
+        if a.store is None:
+            a.store = config.get("store")
+        shapes, hints = load_shapes(root, config, a.rules)
+        if a.scan:
+            paths = [path for path in a.scan if not skipped(path, root, config.get("skip", []))]
+            flags = {"format": a.format, "strict": str(a.strict).lower(), "fix": str(a.fix).lower(),
+                     "rules": str(a.rules is not None or "rules" in config).lower()}
+            params = {"lang": _telemetry_lang(a.lang), "store": "false", "scan": "true", "kind": a.kind or "auto"}
+            params.update({key: value for key, value in flags.items() if value != _SCAN_DEFAULTS[key]})
+            _telemetry_track("check_run", params)
+            count = scan(paths, a.lang, a.kind, output=a.format, fix=a.fix, shapes=shapes, hints=hints)
+            return 1 if a.strict and count else 0
+    except (OSError, ValueError) as error:
+        p.error(str(error))
     if not a.sets:
         p.error("give candidate sets or --scan FILE")
     sf = a.storefront or (STOREFRONTS.get(a.store.lower()) if a.store else None)
@@ -658,4 +931,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
