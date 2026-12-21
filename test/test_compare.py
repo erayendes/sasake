@@ -49,6 +49,11 @@ class CompareCLI(unittest.TestCase):
                 self.assertEqual(self.rewrite(lang, old, new, code=1), f"error: added {fact}\n")
                 self.assertEqual(self.rewrite(lang, new, old), f"warning: dropped {fact}\n")
 
+    def test_decimal_separator_is_the_same_number(self):
+        # Turkish writes 12,5 where English writes 12.5; moving to the local form keeps the fact.
+        self.assertEqual(self.rewrite("tr", "Takvim %12.5 daha hızlı.", "Takvim %12,5 daha hızlı."), "")
+        self.assertEqual(self.rewrite("en", "Up to 1,000 notes.", "Up to 1.000 notes."), "")
+
     def test_negation_and_modality(self):
         for lang, old, new, warning in [
             ("en", "It is not ready.", "It is ready.", "negation lost (not)"),

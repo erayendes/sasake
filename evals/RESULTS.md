@@ -1,0 +1,58 @@
+# Results
+
+Each entry has a date, the sasake version and the exact model names. Add new entries at the top of each section and keep the old ones.
+
+## Scan (deterministic)
+
+From `evals/scan_eval.py` on `evals.json` (32 English and 32 Turkish cases, 22 `tune` and 10 `test` in each language) and `adversarial.json` (27 English and 27 Turkish texts). It is free and gives the same numbers on every run, so CI can run it on every push and pull request.
+
+The false-alarm limit is **0.10**: the eval fails when more than 10% of the adversarial texts get any mark.
+
+### 2026-12-21, sasake 0.7.0
+
+| Lang | Split | Cases | Recall | Precision |
+|---|---|---:|---:|---:|
+| en | tune | 22 | 100.0% (36/36) | 100.0% (36/36) |
+| en | test | 10 | 88.9% (16/18) | 100.0% (16/16) |
+| tr | tune | 22 | 100.0% (36/36) | 100.0% (36/36) |
+| tr | test | 10 | 90.9% (20/22) | 100.0% (20/20) |
+
+| Lang | Adversarial texts | With a mark | False-alarm rate | Limit |
+|---|---:|---:|---:|---:|
+| en | 27 | 0 | 0.0% | 0.10 |
+| tr | 27 | 0 | 0.0% | 0.10 |
+
+The `tune` cases were written next to the patterns, so 100% there says little. The `test` cases include four shapes the scan does not know yet ("doesn't just", "Oops! Something went wrong", "kalmadık", an unnamed "Araştırmalar"); they are the misses. The adversarial texts were written for this set by the maintainers' agents, not taken from published human writing, so the false-alarm rate is a floor, not a promise.
+
+Command: `SASAKE_TELEMETRY=0 uv run -q --no-project --python 3.12 python evals/scan_eval.py`
+
+## Model comparison
+
+From `evals/run_models.py` on the `test` cases only. Each model rewrote every case twice: with `SKILL.md` and `references/sentences.md` in the prompt, and without. Run by hand, because it costs model calls; never in CI.
+
+- **Marks per text:** scan labels left in the rewrite (lower is better).
+- **Meaning errors:** facts added plus `keep` facts lost (lower is better).
+- **Meaning warnings:** dropped names or numbers, changed negation or modal verbs, from `check.py --compare`.
+- **Readability change:** rewrite score minus input score; Flesch Reading Ease for English, Ateşman for Turkish (higher is easier).
+
+### 2026-12-21, sasake 0.7.0, claude-sonnet-5-5 (sonnet), gpt-6.2-sol
+
+| Model | Skill | Lang | Texts | Failed | Marks per text | Meaning errors | Meaning warnings | Readability change |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| input | n/a | en | 10 | 0 | 1.70 | 0 | 0 | 0.0 |
+| input | n/a | tr | 10 | 0 | 2.10 | 0 | 0 | 0.0 |
+| claude:sonnet | with | en | 10 | 0 | 0.10 | 0 | 5 | +6.5 |
+| claude:sonnet | with | tr | 10 | 0 | 0.10 | 1 | 8 | +11.8 |
+| claude:sonnet | without | en | 10 | 0 | 0.50 | 0 | 5 | -3.5 |
+| claude:sonnet | without | tr | 10 | 0 | 0.30 | 0 | 6 | +3.7 |
+| codex:gpt-6.2-sol | with | en | 10 | 0 | 0.10 | 0 | 5 | +1.4 |
+| codex:gpt-6.2-sol | with | tr | 10 | 0 | 0.00 | 0 | 8 | +8.6 |
+| codex:gpt-6.2-sol | without | en | 10 | 0 | 0.10 | 0 | 5 | -4.1 |
+| codex:gpt-6.2-sol | without | tr | 10 | 0 | 0.00 | 0 | 6 | +4.2 |
+
+What it shows: with the skill, Sonnet left fewer marks (en 0.50 → 0.10, tr 0.30 → 0.10) and both models wrote easier text (readability up in every row with the skill, down in English without it). Codex left almost no marks either way. The cost: one Sonnet rewrite with the skill dropped a fact (tr-026 lost "kayıt" and turned it into a list of "yok"), and the skill rows have more meaning warnings in Turkish (8 against 6). Most warnings come from the fix itself: removing "not just X" drops a "not". Ten cases per language is a small sample.
+
+Command: `python3 evals/run_models.py --claude-config-dir ~/.claude-work --codex-home ~/.codex-work` (80 calls), then `--rescore evals/out/2026-12-21` after the decimal-separator fix in `--compare` (12,5 and 12.5 are the same number).
+Raw outputs: `evals/out/2026-12-21/` (not in git).
+
+Notes: second accounts (claudework, codexwork); no failed calls.

@@ -35,6 +35,11 @@ file can set lang, store, rules and skip globs. See references/sentences.md.
 --compare flags added or missing facts and changes in negation or modality.
 It uses the project language or English by default. Choose --format text or json.
 Added facts exit with status 1. Warnings alone exit with status 0.
+
+    uv run check.py --readability old.md new.md --lang tr
+
+--readability scores one file or compares two. It uses Flesch Reading Ease for
+English and Ateşman for Turkish. Higher scores suggest easier reading.
 """
 from __future__ import annotations
 
@@ -46,7 +51,7 @@ from pathlib import Path
 
 GA4_MEASUREMENT_ID = "G-90VG46ZDBW"
 GA4_API_SECRET = "Xilr3v8wTcCsnjaKJDbG3g"
-DEFAULT_VERSION = "0.6.0"
+DEFAULT_VERSION = "0.7.0"
 _TELEMETRY_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 _TELEMETRY_MAX_PARAMS = 25
 _TELEMETRY_MAX_LEN = 100
@@ -335,6 +340,27 @@ def _paragraphs(raw: str) -> list[Paragraph]:
             if value == token[1][1:-1]:
                 first.setdefault(value, number)
     return [Paragraph(value, first.get(value)) for value in values]
+
+
+def readability(paragraphs: list[str], lang: str) -> int:
+    """Estimate syllables by vowel groups and count each trailing fragment as a sentence."""
+    if lang not in ("en", "tr"):
+        raise ValueError("--readability supports --lang en or tr")
+    vowels = re.compile(r"[aeıioöuü]+" if lang == "tr" else r"[aeiouy]+", re.I)
+    sentences = words = syllables = 0
+    for paragraph in paragraphs:
+        prose = re.sub(r"`[^`]*`", " ", paragraph)
+        for sentence in re.split(r'[.!?…]+["”»)]*(?:\s+|$)', prose):
+            tokens = re.findall(r"[^\W\d_]+(?:['’][^\W\d_]+)*", sentence)
+            if tokens:
+                sentences += 1
+                words += len(tokens)
+                syllables += sum(max(1, len(vowels.findall(word))) for word in tokens)
+    if not words:
+        raise ValueError("--readability needs at least one word of prose per file")
+    if lang == "tr":
+        return round(198.825 - 40.175 * syllables / words - 2.610 * words / sentences)
+    return round(206.835 - 1.015 * words / sentences - 84.6 * syllables / words)
 
 
 EDIT_TOKEN = re.compile(
@@ -799,14 +825,18 @@ def compare(old: str, new: str, lang: str) -> list[dict]:
     old_parts, old_neg, old_mod = _comparison_parts(old, lang)
     new_parts, new_neg, new_mod = _comparison_parts(new, lang)
     names = {value for parts in (old_parts, new_parts) for kind, value in _facts(parts, set()) if kind == "name"}
-    before = dict.fromkeys(_facts(old_parts, names))
-    after = dict.fromkeys(_facts(new_parts, names))
+    def key(fact):  # 12,5 and 12.5 are the same number: Turkish and English only swap the separator
+        kind, value = fact
+        return (kind, value.replace(",", ".")) if kind == "number" else fact
+
+    before = {key(f): f for f in _facts(old_parts, names)}
+    after = {key(f): f for f in _facts(new_parts, names)}
     findings = []
-    for kind, value in after:
-        if (kind, value) not in before:
+    for k, (kind, value) in after.items():
+        if k not in before:
             findings.append({"severity": "error", "kind": f"added {kind}", "value": value})
-    for kind, value in before:
-        if (kind, value) not in after:
+    for k, (kind, value) in before.items():
+        if k not in after:
             findings.append({"severity": "warning", "kind": f"dropped {kind}", "value": value})
     difference = sum(old_neg.values()) - sum(new_neg.values())
     if difference:
@@ -974,6 +1004,7 @@ def _telemetry_build_payload(
     }
     if name == "check_run":
         common["compare"] = "false"
+        common["readability"] = "false"
         if params and params.get("scan") == "true":
             common.update(_SCAN_DEFAULTS)
     merged = _telemetry_sanitize_params({**common, **(params or {})})
@@ -1127,6 +1158,7 @@ def main() -> int | None:
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--scan", nargs="+", metavar="FILE", help="mark sentence shapes in these files instead")
     mode.add_argument("--compare", nargs=2, metavar=("OLD", "NEW"), help="check a rewrite against the original file")
+    mode.add_argument("--readability", nargs="+", metavar="FILE", help="score one file or compare OLD NEW (en, tr)")
     p.add_argument("--kind", choices=KINDS, help="override the file type inferred for each scanned path")
     p.add_argument("--format", choices=("text", "json", "github"), default="text", help="output format (github only for scans)")
     p.add_argument("--strict", action="store_true", help="exit 1 if the scan finds marks")
@@ -1135,11 +1167,20 @@ def main() -> int | None:
     p.add_argument("sets", nargs="*", help='candidate sets: "word a|word b"')
     a = p.parse_args()
     try:
-        root, config = project_config(a.scan or a.compare or [])
+        root, config = project_config(a.scan or a.compare or a.readability or [])
         if a.lang is None:
-            a.lang = config.get("lang", "en" if a.compare else None)
+            a.lang = config.get("lang", "en" if a.compare or a.readability else None)
         if not a.lang:
             p.error("provide --lang or set lang in .sasake.json")
+        if a.readability:
+            if len(a.readability) > 2 or a.sets or a.kind or a.strict or a.fix or a.rules or a.format != "text":
+                p.error("use --readability FILE [NEW] [--lang en|tr]")
+            scores = [str(readability(texts(path), a.lang)) for path in a.readability]
+            if not a.offline:
+                _telemetry_track("check_run", {"lang": a.lang, "store": "false",
+                                               "scan": "false", "readability": "true"})
+            print(f"Readability ({a.lang}): {' → '.join(scores)}")
+            return 0
         if a.compare:
             if a.sets or a.kind or a.strict or a.fix or a.rules or a.format == "github":
                 p.error("use --compare OLD NEW [--lang LANG] [--format text|json]")
@@ -1163,7 +1204,7 @@ def main() -> int | None:
     except (OSError, ValueError) as error:
         p.error(str(error))
     if not a.sets:
-        p.error("give candidate sets, --scan FILE or --compare OLD NEW")
+        p.error("give candidate sets, --scan FILE, --compare OLD NEW or --readability FILE")
     sf = a.storefront or (STOREFRONTS.get(a.store.lower()) if a.store else None)
     if a.store and not sf:
         p.error(f"unknown store country {a.store!r}; pass --storefront <id>")

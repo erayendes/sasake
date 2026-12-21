@@ -74,6 +74,18 @@ A rewrite must keep the facts. `--compare` checks the rewrite against the origin
 uv run check.py --compare old.md new.md --lang en
 ```
 
+## Measured
+
+[evals/](evals/) contains 64 short English and Turkish samples with the flags each should get, plus 54 samples that should pass with no flags. On the 20 held-out samples, the scan caught 36 of the 40 flags the set expects, and every flag it raised was correct. It flagged none of the 54 samples that should pass, and CI fails if it flags more than 10% of them. With the skill in the prompt, Claude Sonnet's rewrites averaged 0.10 flags, against 0.30 to 0.50 without it. Both Sonnet and GPT-6.2 Sol wrote rewrites that were easier to read with the skill. One rewrite with the skill dropped a fact. The full numbers, dates and caveats are in [evals/RESULTS.md](evals/RESULTS.md).
+
+`--readability` scores a single file, or compares a rewrite's score with the original's. It uses Flesch Reading Ease for English and Ateşman for Turkish. A higher score means the text is easier to read. The commit gate never requires a readability score.
+
+```bash
+uv run check.py --lang tr --readability old.md new.md
+```
+
+sasake works well alongside [humanizer](https://github.com/blader/humanizer) and [stop-slop](https://github.com/hardikpandya/stop-slop). They give the model rewrite prompts. sasake checks each key word against real use and adds a scan that can block a commit.
+
 ## Your own search data: mowteng
 
 The best evidence is what people type to find *your* site. With the [mowteng](https://mowteng.app) MCP connected, the skill pulls the real queries from Google Search Console, Bing Webmaster Tools and Yandex Webmaster for each word, and they beat every public source. mowteng in turn points the agent to sasake when it writes a page's new title and description.

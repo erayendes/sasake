@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.0
+
+- `--readability` scores English text with Flesch Reading Ease and Turkish text with Ateşman. With two files it shows the change, such as `Readability (tr): 48 → 61`.
+- `evals/evals.json` contains 64 samples. For each one it lists what the scan should flag and which facts a rewrite must keep. `evals/adversarial.json` contains 54 samples the scan should leave unflagged.
+- `evals/scan_eval.py` reports recall, precision and the false-alarm rate. CI fails if the scan flags more than 10% of the samples that should pass.
+- `evals/run_models.py` asks two model families to rewrite the test texts with and without the skill. Run it by hand, because it makes model calls. The first results are in `evals/RESULTS.md`.
+- `--compare` treats 12,5 and 12.5 as the same number.
+
 ## 0.6.0
 
 - For each locale, `--kind store` checks App Store and Google Play fields against their length limits. It also flags repeated keywords and keywords already in the app name or subtitle. Apple measures keyword length in bytes, so each Turkish letter counts as two bytes.

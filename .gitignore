@@ -9,3 +9,4 @@ __pycache__/
 !/temp/README.md
 /worktrees/*
 !/worktrees/README.md
+/evals/out/
