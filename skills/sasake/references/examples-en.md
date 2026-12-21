@@ -247,6 +247,11 @@ Brackets mark a fact you must supply: `[N]`, `[App]`, `[feature]`, `[date]`. Nev
 | By using smart lists, you can save time. | Smart lists collect [what] for you. | "By + -ing" opener |
 | Here's why this matters. | *Cut it.* | Self-narration |
 | This may potentially help reduce errors. | *This reduces errors. Or: this can catch [what].* | Stacked hedges |
+| It is worth noting that sync runs only on Wi-Fi. | Sync runs only on Wi-Fi. | Roundabout opener; start with the fact |
+| In this guide, we will walk you through setting up sync. | *Cut it. Start with the first step.* | The text describes itself |
+| A highly robust and scalable sync engine. | Sync keeps [N] devices up to date. | Stacked qualifiers; one fact beats three adjectives |
+| Sync stopped due to the fact that the disk is full. | Sync stopped because the disk is full. | Padded phrase; "because" is enough |
+| You can add tags. You can pin notes. You can share lists. | Add tags, pin notes and share lists. | Same opening word three times |
 | Your workspace… your hub… your dashboard… (same screen) | *Your dashboard (every time)* | Synonym cycling; one thing, one name |
 
 ## 5. UI strings
@@ -375,6 +380,8 @@ Brackets mark a fact you must supply: `[N]`, `[App]`, `[feature]`, `[date]`. Nev
 | Loading..... | Loading… | One ellipsis character |
 | Stay tuned... | Coming in [month]. | Trailing teaser |
 | **Speed:** Faster sync. **Design:** New icons. | Sync is faster, and the icons are new. | Bold label on every item |
+| Sync is **really** fast and **always** on. | Sync runs every [N] minutes. | Bold as decoration; bold only what the reader must not miss |
+| Don’t close the app while it's syncing. | Don't close the app while it's syncing. | Curly and straight apostrophes mixed; follow the file's style |
 | FREE TRIAL / IMPORTANT: | Free trial / Important: | All caps shouts |
 | Go to Settings → Privacy | Go to Settings > Privacy & Security | Use the path style and exact names of the platform |
 | 𝗡𝗘𝗪 𝗙𝗘𝗔𝗧𝗨𝗥𝗘𝗦 (store description) | New features (on its own line) | Fake-bold letters are read out one by one by screen readers and don't match searches |

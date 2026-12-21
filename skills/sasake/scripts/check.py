@@ -22,18 +22,19 @@ shown as '-' and the rest still count; --offline uses wordfreq only.
 
     uv run check.py --lang tr --scan Localizable.xcstrings CHANGELOG.md
 
---scan marks sentence shapes that read as machine-written or translated (see
-references/sentences.md): dashes, contrast and negation shapes (en, tr), a short question
-answered in the same text, a sentence over 20 words with more than two commas. It only warns.
+--scan checks each paragraph for sentence patterns and stock phrases. One strong mark
+or two weak marks trigger a warning. It also flags uniform sentence lengths and frequent
+Turkish -makta or -mekte endings across a file. Use --kind to override the file type
+inferred from the path. See references/sentences.md.
 """
 from __future__ import annotations
 
-import argparse, base64, hashlib, json, math, os, platform, re, subprocess, sys, threading, time, urllib.parse, urllib.request, uuid
+import argparse, base64, hashlib, json, math, os, platform, re, statistics, subprocess, sys, threading, time, urllib.parse, urllib.request, uuid
 from pathlib import Path
 
 GA4_MEASUREMENT_ID = "G-90VG46ZDBW"
 GA4_API_SECRET = "Xilr3v8wTcCsnjaKJDbG3g"
-DEFAULT_VERSION = "0.2.1"
+DEFAULT_VERSION = "0.3.0"
 _TELEMETRY_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 _TELEMETRY_MAX_PARAMS = 25
 _TELEMETRY_MAX_LEN = 100
@@ -172,28 +173,72 @@ def pick(rows: list[dict]) -> tuple[str, bool]:
 
 
 # Sentence shapes a script can see (references/sentences.md). Each match is a warning, not a verdict.
+# Every entry is (regex, label, kind). kind "ban" warns even once; "cap" is weak and warns only when
+# a second mark meets it in the same paragraph. Per-language shapes and stock phrases live in
+# patterns_<lang>.py next to this script.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import patterns_en, patterns_tr  # noqa: E402
+
 SHAPES = {
-    "any": [(r"\s[—–]\s|—", "dash"),
-            (r"(^|[.!?]\s+)\S+(\s\S+){0,2}\?\s+\w", "question, then answer")],
-    "en": [(r"\bnot (just|only|merely)\b|\b(isn't|is not|not)\b[^.?!,]{0,60},\s*(but|it's|it is)\b", "contrast"),
-           (r"(\b(no|without|zero)\b[^.?!]*){2}", "negation list")],
-    "tr": [(r"\bdeğil(dir)?,\s*\w|\b(sadece|yalnızca)\b[^.?!]*\bdeğil\b", "contrast"),
-           (r"(\b(yok|olmadan)\b[^.?!]*){2}|(\w+s[ıiuü]z\b[^.?!]*){2}", "negation list")],
+    "any": [(r"\s[—–]\s|—", "dash", "ban"),
+            (r"(^|[.!?]\s+)\S+(\s\S+){0,2}\?\s+\w", "question, then answer", "ban")],
+    "en": patterns_en.SHAPES,
+    "tr": patterns_tr.SHAPES,
 }
+# Stock phrases: (regex, plain alternative or "", kind). Matched case-insensitively.
+PHRASES = {"en": patterns_en.PHRASES, "tr": patterns_tr.PHRASES}
+LONG_SENTENCE = "long sentence, many commas"
+KINDS = ("readme", "changelog", "store", "ui", "docs")
+TR_DENSITY_LIMIT = 0.30
+RHYTHM_CV_LIMIT = 0.30
+LIST_ITEM = re.compile(r"^(?:[-*]|\d+\.)\s+")
+
+
+def file_kind(path: str) -> str | None:
+    """Follow fileKind in hooks/sasake.js, grouping localization files under ui."""
+    name = "/" + str(path).replace("\\", "/").lower()
+    if re.search(r"\.(xcstrings|strings|stringsdict)$|/res/values[^/]*/strings\.xml$", name):
+        return "ui"
+    if re.search(r"/fastlane/metadata/|/metadata/.+\.txt$|/(store|app-?store|play-?store|listing)/", name):
+        return "store"
+    if re.search(r"/readme[^/]*$", name):
+        return "readme"
+    if re.search(r"/(changelog|changes|history|news)(\.[a-z]+)?$|/release[-_ ]?notes?[^/]*$|whats[-_ ]?new", name):
+        return "changelog"
+    if re.search(r"/docs/.+\.mdx?$", name):
+        return "docs"
+    if re.search(r"\.(arb|po|xliff|xlf)$|/(locales?|i18n|l10n|translations)/", name):
+        return "ui"
+    return None
 
 
 def texts(path: str) -> list[str]:
-    """Every string of a JSON file (.xcstrings, .arb, locales), otherwise every line outside code and tables."""
+    """Return JSON string values or paragraphs outside code fences, tables and blockquotes."""
     raw = Path(path).read_text(encoding="utf-8")
     try:
         data = json.loads(raw)
     except ValueError:
-        out, code = [], False
+        out, lines = [], []
+        fence = None
         for line in raw.splitlines():
-            if line.lstrip().startswith("```"):
-                code = not code
-            elif line.strip() and not code and not line.lstrip().startswith("|"):
-                out.append(line.strip())
+            line = line.strip()
+            if fence:
+                if line.startswith(fence):
+                    fence = None
+                continue
+            if line.startswith(("```", "~~~")):
+                fence = line[:3]
+            skip = not line or fence is not None or line.startswith((">", "|"))
+            heading = line.startswith("#")
+            if lines and (skip or heading or LIST_ITEM.match(line)):
+                out.append(" ".join(lines))
+                lines = []
+            if heading:
+                out.append(line)
+            elif not skip:
+                lines.append(line)
+        if lines:
+            out.append(" ".join(lines))
         return out
     out, stack = [], [data]
     while stack:
@@ -205,22 +250,72 @@ def texts(path: str) -> list[str]:
     return out
 
 
-def marks(text: str, lang: str) -> list[str]:
-    text = re.sub(r"`[^`]*`", "code", text)
-    text = re.sub(r'"[^"]*"|“[^”]*”|«[^»]*»|„[^“”]*[“”]', '"".', text)  # a quotation is not ours to rewrite; it also ends the sentence
-    found = [label for rx, label in SHAPES["any"] + SHAPES.get(lang, []) if re.search(rx, text, re.I)]
+def _mask(text: str, *, code: str = "code", quotation: str = '"".') -> str:
+    text = re.sub(r"`[^`]*`", code, text)
+    return re.sub(r'"[^"]*"|“[^”]*”|«[^»]*»|„[^“”]*[“”]', quotation, text)
+
+
+def find(text: str, lang: str) -> list[tuple[str, str]]:
+    """Every shape and stock phrase in one text as (label, kind), before any paragraph rule."""
+    text = _mask(text)
+    found = [(label, kind) for rx, label, kind in SHAPES["any"] + SHAPES.get(lang, []) if re.search(rx, text, re.I)]
+    for rx, plain, kind in PHRASES.get(lang, []):
+        if m := re.search(rx, text, re.I):
+            found.append((f"stock phrase: {m.group(0).lower()}" + (f" (try: {plain})" if plain else ""), kind))
     if any(len(s.split()) > 20 and s.count(",") > 2 for s in re.split(r"(?<=[.!?])\s+", text)):
-        found.append("long sentence, many commas")
+        found.append((LONG_SENTENCE, "ban"))
     return found
 
 
-def scan(paths: list[str], lang: str) -> None:
+def marks(text: str, lang: str) -> list[str]:
+    return [label for label, _ in find(text, lang)]
+
+
+def doc_marks(paragraphs: list[str], lang: str, kind: str | None) -> list[str]:
+    """Check sentence endings and length variation across a file."""
+    check_rhythm = kind not in ("ui", "store")
+    if not check_rhythm and lang != "tr":
+        return []
+    lengths, formal = [], 0
+    for paragraph in paragraphs:
+        if paragraph.startswith("#"):
+            continue
+        text = _mask(LIST_ITEM.sub("", paragraph), code=" ", quotation=" ")
+        # Leave out unterminated fragments such as labels and list titles.
+        for sentence in re.split(r"[.!?…]+(?:\s+|$)", text)[:-1]:
+            words = sum(1 for token in sentence.split() if re.search(r"\w", token))
+            if not words:
+                continue
+            lengths.append(words)
+            if lang == "tr" and re.search(r"\w(?:makta(?:dır)?|mekte(?:dir)?)$", sentence, re.I):
+                formal += 1
+    warnings = []
+    if lang == "tr" and len(lengths) >= 5:
+        share = formal / len(lengths)
+        if share > TR_DENSITY_LIMIT:
+            warnings.append(f"-mAktAdIr endings in {share:.0%} of sentences")
+    if check_rhythm and len(lengths) >= 6:
+        cv = statistics.stdev(lengths) / statistics.mean(lengths)
+        if cv < RHYTHM_CV_LIMIT:
+            warnings.append(f"same rhythm (sentence length CV {cv:.2f})")
+    return warnings
+
+
+def scan(paths: list[str], lang: str, kind: str | None = None) -> None:
     n = 0
     for path in paths:
-        for t in texts(path):
-            if found := marks(t, lang):
+        current_kind = kind or file_kind(path)
+        paragraphs = texts(path)
+        for t in paragraphs:
+            found = find(t, lang)
+            if current_kind == "ui":
+                found = [mark for mark in found if mark[0] != LONG_SENTENCE]
+            if len(found) >= 2 or any(level == "ban" for _, level in found):
                 n += 1
-                print(f"{path}: {', '.join(found)}: {t[:120]}")
+                print(f"{path}: {', '.join(label for label, _ in found)}: {t[:120]}")
+        for warning in doc_marks(paragraphs, lang, current_kind):
+            n += 1
+            print(f"{path}: {warning}")
     print(f"{n} marked. Rewrite each from its meaning, or keep it if it is right (references/sentences.md)." if n else "No marks. Still read the text out loud.")
 
 
@@ -512,11 +607,13 @@ def main() -> None:
     p.add_argument("--engines", help="comma list overriding the language's engines: google,bing,yandex,baidu,naver,duckduckgo")
     p.add_argument("--offline", action="store_true", help="wordfreq only, no network")
     p.add_argument("--scan", nargs="+", metavar="FILE", help="mark sentence shapes in these files instead")
+    p.add_argument("--kind", choices=KINDS, help="override the file type inferred for each scanned path")
     p.add_argument("sets", nargs="*", help='candidate sets: "word a|word b"')
     a = p.parse_args()
     if a.scan:
-        _telemetry_track("check_run", {"lang": _telemetry_lang(a.lang), "store": "false", "scan": "true"})
-        return scan(a.scan, a.lang)
+        _telemetry_track("check_run", {"lang": _telemetry_lang(a.lang), "store": "false", "scan": "true",
+                                       "kind": a.kind or "auto"})
+        return scan(a.scan, a.lang, a.kind)
     if not a.sets:
         p.error("give candidate sets or --scan FILE")
     sf = a.storefront or (STOREFRONTS.get(a.store.lower()) if a.store else None)

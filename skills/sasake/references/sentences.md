@@ -30,13 +30,48 @@ The word check measures one word at a time. A sentence made of common words can 
 | Reflexive threes | three adjectives, three benefits | Cap | As many as the facts |
 | Hype words | seamless, unlock, elevate, journey / kesintisiz, deneyim, yolculuk, dönüştürün | Cap | The fact behind the word |
 | Synonym cycling | one thing, several names on one page | Cap | Pick one word and repeat it |
-| Same rhythm | every sentence the same length | Cap | Let each sentence be as long as its thought |
+| Same rhythm | every sentence the same length | Cap (a whole-file warning when sentence lengths barely vary) | Let each sentence be as long as its thought |
+| Roundabout opener | It is worth noting that; it should be noted that; as far as X is concerned; the thing is | Ban | Start with the point |
+| Same opening word | three sentences in a row that start with the same word: You can… You can… You can… | Cap | Merge them into one sentence or a list |
+| Stacked qualifiers | very truly; incredibly, extremely; highly robust and scalable; powerful, intuitive and flexible | Ban | Keep one word, or give the fact behind it |
+| Chatbot leftover | I hope this helps; Certainly!; Great question; As an AI, I… / Elbette! İşte düzenlediğim … | Ban | Delete it; start with the requested text |
+| Text about itself | In this guide, we will…; Let's dive in; Below you will find…; This section explains… | Ban (Cap for "This section explains") | Start with the content |
+| Mixed quotes | ’ next to ' in one paragraph; "…” or “…" | Ban | Use one quote style for the whole file |
+| Decorative bold | **bold** on two or more lowercase words in one sentence | Ban | Bold only what the reader must not miss, or nothing |
+| Passive voice | is/was/been + past participle: your files are uploaded | Cap | Name who does it: the app uploads your files |
+| Filler word | just, really, actually, basically, simply, literally | Cap | Delete it; keep it only if the meaning changes |
+| "There is/are" opening | There are three ways to… | Cap | Start with the subject: You can … in three ways |
+| Padded phrase | in order to, due to the fact that, at this point in time, prior to, has the ability to, a wide range of | Ban (Cap: in order to, prior to, a wide range of) | The short form: to, because, now, before, can |
+| Paired benefits | Sadece … yapmakla kalmaz, … | Ban | State both actions directly |
+| Formal present | -mektedir, -maktadır, bulunmaktadır | Cap (and a whole-file warning above 30% of sentences) | Use the ordinary present tense or var |
+| Padded existence | mevcut olan, mevcuttur | Cap | Drop olan or use var |
+| Repeated copula | hızlıdır ve güvenlidir | Cap | Keep the ending on the last adjective |
+| Institutional passive | ekibimiz tarafından, tarafımızca | Cap | Name the actor and use an active verb |
+| Nominalized instruction | … yapmanız gerekmektedir | Cap | Give the instruction directly |
+| Hidden action | … işlemini gerçekleştirin | Cap | Use the action verb |
+| Padded article | büyük bir önem taşır | Cap | Drop bir or describe the effect |
+| Inflated role | kritik bir rol oynar | Cap | Explain what changes |
+| Reporting clause | göstermektedir ki … | Cap | Lead with the finding |
+| Unnamed source | uzmanlar belirtiyor ki … | Cap | Cite the source or remove the claim |
+| Restated consequence | Bu da … anlamına gelir | Cap | State the consequence directly |
+| Repeated noun | bir araç ekledik, bu araç … | Cap | Put the description before the noun |
+| Editorial tail | gözler önüne sermektedir | Cap | End with the evidence |
+| Double hedge | … olabilme ihtimali bulunmaktadır | Cap | Express uncertainty once |
+| Repeated opening | Siz … Siz … Siz … | Cap | Drop subjects already expressed by the verb |
+| Translated greeting | Mutlu pazartesiler! | Cap | Use a natural greeting |
+| Translated question | Kim açtı, kim sildi görün | Cap | Use kimin … yaptığını |
+| Version order | Sürüm 3.2 ile … | Cap | Put the version number first |
+| Translated sharing instruction | WhatsApp'ta gönderin | Cap | Use the case required by the action |
+| English punctuation | …, ve … / %8.5 | Cap | Use Turkish conjunction and decimal conventions |
+| Announced emphasis | Şunu belirtmek gerekir ki … | Ban | State the fact directly |
+| Padded transition | bu bağlamda, buna ek olarak | Cap | Keep the link only when it adds meaning |
+| Inflated emphasis | son derece, oldukça önemli | Cap | Give the measure or consequence |
 
 The shapes are signs, not a full list. A sentence that matches none of them can still be wrong; the steps below catch the rest.
 
 ## Check
 
-1. `check.py --lang <code> --scan <file>...` marks what a script can see: dashes, contrast and negation shapes (en, tr), a short question answered in the same text, a sentence over 20 words with more than two commas. It only warns.
+1. `check.py --lang <code> --scan <file>...` marks what a script can see: most English and Turkish shapes above, stock phrases with a shorter form, dashes, a short question answered in the same text, a sentence over 20 words with more than two commas, and two whole-file signs (same sentence length, too many -mektedir endings). A Cap shape counts only when a second mark is in the same paragraph. It only warns.
 2. Read every marked sentence. Rewrite it, or keep it if it is right; a mark is not a verdict.
 3. Read the whole text out loud. Mark every place it sounds like an ad, a press release or a translation, and rewrite it.
 4. Read the last sentence of each block for a tidy closer, and run the swap test on the title and the first sentence.
@@ -46,3 +81,8 @@ The shapes are signs, not a full list. A sentence that matches none of them can 
 Rewritten in our own words from:
 - the `copywriting` skill's `references/ai-tells.md` in [marketingskills](https://github.com/coreyhaines31/marketingskills) (MIT)
 - Wikipedia, [Signs of AI writing](https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing)
+- [turkish-anti-ai-skill](https://github.com/yucezerey/turkish-anti-ai-skill) (MIT): Turkish syntax, morphology, translated idioms and register
+- [write-good](https://github.com/btford/write-good) (MIT): flagging passive voice, filler words and "There is/are" openings one by one
+- [proselint](https://github.com/amperser/proselint) (BSD-3-Clause): a list of wordy phrases with shorter forms
+- [humanizer](https://github.com/blader/humanizer) (MIT): chatbot leftovers, text that describes itself, and the weak-pattern rule
+- [unslop](https://github.com/theclaymethod/unslop) (idea only, no code or text taken): sentence length variation as a whole-file sign

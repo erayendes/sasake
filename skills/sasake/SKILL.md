@@ -38,7 +38,7 @@ Check **only the languages written or changed in this task.** A Turkish text run
    ```bash
    uv run -q <this skill's folder>/scripts/check.py --lang <code> --scan <file>...
    ```
-   It only warns. Rewrite each marked sentence or keep it if it is right. Before writing, read the matching sections of [references/examples-tr.md](references/examples-tr.md) or [references/examples-en.md](references/examples-en.md): word and sentence examples, machine-like next to natural.
+   The scan only warns. Rewrite each flagged sentence, or leave it as is if it reads well. The scan uses the file path to find the text type; pass `--kind readme|changelog|store|ui|docs` if the path does not show it. A weak pattern counts only if the scan flags another match in the same paragraph. At the end of its output, the scan may also warn about the whole file: every sentence about the same length, or too many -mektedir endings. Before writing, read the matching sections of [references/examples-tr.md](references/examples-tr.md) or [references/examples-en.md](references/examples-en.md). They show machine-like and natural examples of words and sentences side by side.
 6. **Cold read.** Give the final text to a reader that never saw the draft, ideally another model family, and apply what it flags. [references/cold-read.md](references/cold-read.md) has who reads, the exact prompt and when to stop. This is the step that catches what no list knows.
 7. **Each language on its own.** Never translate and stop: after translating, run steps 1-6 again in the target language. Follow the project's own style rules (formal/informal address etc.).
 8. **Put the evidence in the commit body:**

@@ -53,7 +53,9 @@ README.md: negation list: No setup, no waiting.
 2 marked. Rewrite each from its meaning, or keep it if it is right (references/sentences.md).
 ```
 
-It only warns, and it skips quotations. Before writing, the agent also reviews examples of words and sentences in [Turkish](skills/sasake/references/examples-tr.md) and [English](skills/sasake/references/examples-en.md), with machine-like wording shown alongside natural alternatives.
+The scan only warns. It skips quotations, quote blocks, code and tables. It checks each paragraph as a whole: a weak pattern (Cap in the table) counts only if the scan flags another match in the same paragraph. The scan also checks the whole file. It warns if every sentence is about the same length, or if too many Turkish sentences end in -mektedir or -maktadır. Use `--kind readme|changelog|store|ui|docs` to set the text type. By default, the scan uses the file path to find the type. It skips both length checks for UI strings and the rhythm check for store text.
+
+Before writing, the agent also reviews examples of words and sentences in [Turkish](skills/sasake/references/examples-tr.md) and [English](skills/sasake/references/examples-en.md), with machine-like wording shown alongside natural alternatives.
 
 Lists only catch what someone has seen before. So the last step is a **cold read**. A second agent that hasn't seen the draft, ideally from a different model family, reads only the final text as a user would. It flags every line a native speaker wouldn't write that way and suggests a natural rewrite for each. The writer makes those edits, and a new reader checks the text again. The prompt and the rules are in [references/cold-read.md](skills/sasake/references/cold-read.md).
 
@@ -97,7 +99,7 @@ The word check needs [uv](https://docs.astral.sh/uv/). The hooks need Node.js.
 - wordfreq stopped updating in 2024 and its data ends in 2021. `wiki` and `sug` cover what is new.
 - The Google and DuckDuckGo autocomplete endpoints and the App Store search hints are public but not official APIs. They can change or rate-limit; sasake waits between calls, retries once, caches, and goes on without a source that fails.
 - Your own search data beats every source here; the skill tells the agent to use it first (see mowteng above).
-- `--scan` knows the contrast and negation patterns in English and Turkish only. Other languages get the dash, question and long-sentence checks.
+- `--scan` has its own pattern lists for English and Turkish only. Other languages get the dash, question and long-sentence checks.
 - Chinese, Japanese and Korean `zipf` needs extra tokenizers: `uv run --with "wordfreq[cjk]" check.py ...`. Without them `wiki` and `sug` decide.
 
 ## Telemetry
