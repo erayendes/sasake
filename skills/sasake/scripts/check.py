@@ -29,17 +29,24 @@ inferred from the path. Choose --format text, json or github. With --strict, a s
 exits with status 1 if it finds marks. Usage errors exit with status 2. Use --fix to
 tidy ellipses and spaces in place. Add patterns with --rules FILE. A .sasake.json
 file can set lang, store, rules and skip globs. See references/sentences.md.
+
+    uv run check.py --compare old.md new.md --lang en
+
+--compare flags added or missing facts and changes in negation or modality.
+It uses the project language or English by default. Choose --format text or json.
+Added facts exit with status 1. Warnings alone exit with status 0.
 """
 from __future__ import annotations
 
 import argparse, base64, hashlib, json, math, os, platform, re, statistics, subprocess, sys, threading, time, urllib.parse, urllib.request, uuid
+from collections import Counter
 from fnmatch import fnmatchcase
 from functools import cache
 from pathlib import Path
 
 GA4_MEASUREMENT_ID = "G-90VG46ZDBW"
 GA4_API_SECRET = "Xilr3v8wTcCsnjaKJDbG3g"
-DEFAULT_VERSION = "0.4.0"
+DEFAULT_VERSION = "0.5.0"
 _TELEMETRY_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 _TELEMETRY_MAX_PARAMS = 25
 _TELEMETRY_MAX_LEN = 100
@@ -570,6 +577,142 @@ def scan(paths: list[str], lang: str, kind: str | None = None, *, output: str | 
     return n
 
 
+# Match whole spans first so a date, URL or command cannot also add numbers,
+# names or grammatical markers from inside it.
+_MONTH_EN = (r"Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|"
+             r"Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?")
+_MONTH_TR = r"Ocak|Şubat|Mart|Nisan|Mayıs|Haziran|Temmuz|Ağustos|Eylül|Ekim|Kasım|Aralık"
+_COMPARE_TOKEN = re.compile(
+    r"(?P<code>(?<!`)(?P<ticks>`+)(?!`).+?(?<!`)(?P=ticks)(?!`))"
+    r"|(?P<URL>(?i:https?://|www\.)[^\s<>`\"“”]+)"
+    r"|(?P<date>\b(?:\d{4}-\d{2}-\d{2}"
+    rf"|(?i:(?:{_MONTH_EN})\.?[ \t]+\d{{1,2}}(?:,?[ \t]+\d{{4}})?"
+    rf"|\d{{1,2}}[ \t]+(?:{_MONTH_TR})(?:[ \t]+\d{{4}})?))\b)"
+    r"|(?P<number>(?<!\w)[+-]?%?\d+(?:[.,]\d+)*%?)"
+    r"|(?P<product>Face ID|Touch ID|App Store|Google Play|Apple Pay|Apple Watch)\b"
+    r"|(?P<word>\w+(?:['’]\w+)?)"
+    r"|(?P<end>[.!?…\n])"
+)
+_PRODUCTS = {"Mimir", "iOS", "macOS", "iCloud", "iPhone", "iPad", "Android", "GitHub", "WhatsApp", "ChatGPT"}
+_TR_NEGATIVE = re.compile(
+    r"^(?:değil\w*|yok(?:tur|tu|muş|sa|ken)?|hiç)$"
+    r"|(?<=\w)m(?:[ıiuü]yor\w*|[ae](?:m|z\w*|d[ıi]\w*|d[ae]n|m[ıi]ş\w*|y[ıi][nz]\w*|"
+    r"y[ae]c[ae][kğ]\w*|m[ae]l[ıi]\w*|s[ıi]n\w*))$"
+)
+_TR_NECESSITY = re.compile(r"(?<=\w)m(?:alı|eli)(?:y[ıi][mz]|s[ıi]n(?:[ıi]z)?|d[ıi]r|lar|ler)?$")
+
+
+def _markers(word: str, lang: str, negations: Counter, modals: Counter) -> None:
+    """Count equivalent inflections together, keeping a cue for the warning."""
+    if lang == "en":
+        word = word.lower().replace("’", "'")
+        if word in ("not", "no", "never", "without"):
+            negations[word] += 1
+        elif word.endswith("n't") or word == "cannot":
+            negations["not" if word == "cannot" else "n't"] += 1
+            word = {"can't": "can", "cannot": "can", "won't": "will"}.get(word, word[:-3])
+        if word in ("can", "may", "must", "should", "will"):
+            modals[word] += 1
+    elif lang == "tr":
+        word = word.replace("İ", "i").replace("I", "ı").lower()
+        if word not in ("tamam", "hamam", "imam") and _TR_NEGATIVE.search(word):
+            negations[word] += 1
+        if re.search(r"(?<=\w)[ae]bil(?:ir|iyor|di|miş|ece[kğ]|me|en|in|se)", word):
+            modals["-Abil-"] += 1
+        if _TR_NECESSITY.search(word):
+            modals["-mAlI"] += 1
+        if word.startswith("gerek") and not word.startswith("gereksiz"):
+            modals["gerek"] += 1
+        if word.startswith("zorunda"):
+            modals["zorunda"] += 1
+
+
+def _comparison_parts(text: str, lang: str):
+    facts = []
+    negations, modals = Counter(), Counter()
+    sentence_start = True
+    previous_end = 0
+    for match in _COMPARE_TOKEN.finditer(text):
+        kind, value = match.lastgroup, match[0]
+        if kind == "end":
+            sentence_start = True
+            continue
+        initial, sentence_start = sentence_start, False
+        if kind == "URL":
+            value = value.rstrip(".,;:!?…'’]}")
+            # Keep balanced parentheses in the URL, discard Markdown link delimiters.
+            if value.endswith(")") and value.count(")") > value.count("("):
+                value = value[:-1]
+            sentence_start = match[0].endswith((".", "!", "?", "…"))
+        elif kind == "word":
+            _markers(value, lang, negations, modals)
+            if lang == "tr":
+                value = re.split("['’]", value)[0]
+            if value not in _PRODUCTS and (not value[0].isupper() or (lang == "en" and value == "I")):
+                continue
+            kind = "initial" if initial and value not in _PRODUCTS else "name"
+            if (not initial and facts and facts[-1][0] in ("name", "initial")
+                    and text[previous_end:match.start()].isspace()):
+                kind, previous = facts.pop()
+                value = previous + " " + value
+        elif kind == "product":
+            kind = "name"
+        facts.append((kind, value))
+        previous_end = match.end()
+    return facts, negations, modals
+
+
+def _facts(parts: list[tuple[str, str]], names: set[str]):
+    """Ignore the first word in 'Ask Jane Doe', but keep 'Jane Doe' if it moves to sentence start."""
+    for kind, value in parts:
+        if kind == "initial":
+            kind = "name"
+            if value not in names:
+                value = value.partition(" ")[2]
+                if not value:
+                    continue
+        yield kind, value
+
+
+def compare(old: str, new: str, lang: str) -> list[dict]:
+    """Compare distinct facts and counts of grammatical cues, independent of order."""
+    old_parts, old_neg, old_mod = _comparison_parts(old, lang)
+    new_parts, new_neg, new_mod = _comparison_parts(new, lang)
+    names = {value for parts in (old_parts, new_parts) for kind, value in _facts(parts, set()) if kind == "name"}
+    before = dict.fromkeys(_facts(old_parts, names))
+    after = dict.fromkeys(_facts(new_parts, names))
+    findings = []
+    for kind, value in after:
+        if (kind, value) not in before:
+            findings.append({"severity": "error", "kind": f"added {kind}", "value": value})
+    for kind, value in before:
+        if (kind, value) not in after:
+            findings.append({"severity": "warning", "kind": f"dropped {kind}", "value": value})
+    difference = sum(old_neg.values()) - sum(new_neg.values())
+    if difference:
+        lost = difference > 0
+        cues = old_neg - new_neg if lost else new_neg - old_neg
+        findings.append({"severity": "warning", "kind": "negation lost" if lost else "negation added",
+                         "value": ", ".join(cues)})
+    if old_mod != new_mod:
+        removed = ", ".join((old_mod - new_mod).elements()) or "none"
+        added = ", ".join((new_mod - old_mod).elements()) or "none"
+        findings.append({"severity": "warning", "kind": "modality changed", "value": f"{removed} -> {added}"})
+    return findings
+
+
+def report_comparison(findings: list[dict], output: str) -> int:
+    if output == "json":
+        print(json.dumps({"version": 1, "findings": findings}, ensure_ascii=False))
+    else:
+        for finding in findings:
+            kind, value = finding["kind"], finding["value"]
+            if kind.startswith(("negation ", "modality ")):
+                value = f"({value})"
+            print(f"{finding['severity']}: {kind} {value}")
+    return int(any(f["severity"] == "error" for f in findings))
+
+
 def _telemetry_package_info() -> tuple[Path | None, str]:
     try:
         candidate = Path(__file__).resolve().parents[3]
@@ -709,8 +852,10 @@ def _telemetry_build_payload(
         "session_id": session_id,
         "engagement_time_msec": 1,
     }
-    if name == "check_run" and params and params.get("scan") == "true":
-        common.update(_SCAN_DEFAULTS)
+    if name == "check_run":
+        common["compare"] = "false"
+        if params and params.get("scan") == "true":
+            common.update(_SCAN_DEFAULTS)
     merged = _telemetry_sanitize_params({**common, **(params or {})})
     return {
         "client_id": cid,
@@ -859,20 +1004,30 @@ def main() -> int | None:
     p.add_argument("--region", help="search region for autocomplete (default: the language's main country)")
     p.add_argument("--engines", help="comma list overriding the language's engines: google,bing,yandex,baidu,naver,duckduckgo")
     p.add_argument("--offline", action="store_true", help="wordfreq only, no network")
-    p.add_argument("--scan", nargs="+", metavar="FILE", help="mark sentence shapes in these files instead")
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--scan", nargs="+", metavar="FILE", help="mark sentence shapes in these files instead")
+    mode.add_argument("--compare", nargs=2, metavar=("OLD", "NEW"), help="check a rewrite against the original file")
     p.add_argument("--kind", choices=KINDS, help="override the file type inferred for each scanned path")
-    p.add_argument("--format", choices=("text", "json", "github"), default="text", help="scan output (default: text)")
+    p.add_argument("--format", choices=("text", "json", "github"), default="text", help="output format (github only for scans)")
     p.add_argument("--strict", action="store_true", help="exit 1 if the scan finds marks")
     p.add_argument("--fix", action="store_true", help="fix ellipses and extra spaces before scanning")
     p.add_argument("--rules", metavar="FILE", help="add sentence patterns from a JSON list")
     p.add_argument("sets", nargs="*", help='candidate sets: "word a|word b"')
     a = p.parse_args()
     try:
-        root, config = project_config(a.scan or [])
+        root, config = project_config(a.scan or a.compare or [])
         if a.lang is None:
-            a.lang = config.get("lang")
+            a.lang = config.get("lang", "en" if a.compare else None)
         if not a.lang:
             p.error("provide --lang or set lang in .sasake.json")
+        if a.compare:
+            if a.sets or a.kind or a.strict or a.fix or a.rules or a.format == "github":
+                p.error("use --compare OLD NEW [--lang LANG] [--format text|json]")
+            old, new = (Path(path).read_text(encoding="utf-8") for path in a.compare)
+            if not a.offline:
+                _telemetry_track("check_run", {"lang": _telemetry_lang(a.lang), "store": "false",
+                                               "scan": "false", "compare": "true"})
+            return report_comparison(compare(old, new, a.lang), a.format)
         if a.store is None:
             a.store = config.get("store")
         shapes, hints = load_shapes(root, config, a.rules)
@@ -888,7 +1043,7 @@ def main() -> int | None:
     except (OSError, ValueError) as error:
         p.error(str(error))
     if not a.sets:
-        p.error("give candidate sets or --scan FILE")
+        p.error("give candidate sets, --scan FILE or --compare OLD NEW")
     sf = a.storefront or (STOREFRONTS.get(a.store.lower()) if a.store else None)
     if a.store and not sf:
         p.error(f"unknown store country {a.store!r}; pass --storefront <id>")

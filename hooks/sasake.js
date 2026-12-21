@@ -20,7 +20,7 @@ function getTelemetry() {
 
 const ROOT = process.env.CLAUDE_PLUGIN_ROOT || path.resolve(__dirname, '..');
 const CHECK = path.join(ROOT, 'skills', 'sasake', 'scripts', 'check.py');
-const HOW = `Use the sasake skill: check the key words in that language with \`uv run -q "${CHECK}" --lang <code> "a|b"\` (add --store <country> for App Store text), use the most common form, write each sentence again from its meaning instead of swapping words, mark machine-like patterns with \`--scan <file>\`, have a fresh reader that never saw the draft read the final text (cold read), and put a "Word choice (<lang>):" block and a "Cold read (<lang>):" line in the commit body.`;
+const HOW = `Use the sasake skill: check the key words in that language with \`uv run -q "${CHECK}" --lang <code> "a|b"\` (add --store <country> for App Store text), use the most common form, write each sentence again from its meaning instead of swapping words, mark machine-like patterns with \`--scan <file>\`, after a rewrite compare the old and new text with \`--compare OLD NEW\` (fix every error), have a fresh reader that never saw the draft read the final text (cold read), and put a "Word choice (<lang>):" block and a "Cold read (<lang>): <reader>, <N> round(s), PASSED|FAILED, <score>/50" line in the commit body.`;
 
 // Paths end users read. Matched against a lower-cased, forward-slash path.
 const USER_FACING = [
@@ -142,9 +142,44 @@ const READ = /^\s*(cold read|soğuk okuma)\b/im;
 // The notes a commit that changes user-facing text still lacks.
 const missing = (msg) => [!WORD.test(msg) && '"Word choice (<lang>):" block', !READ.test(msg) && '"Cold read (<lang>):" line'].filter(Boolean);
 
+// Cold read result lines. New form: "Cold read (<lang>): <reader>, <N> round(s), PASSED|FAILED, <score>/50",
+// or "Cold read (<lang>): none (<why>)". Turkish: "Soğuk okuma (tr): ..., GEÇTİ|KALDI, 41/50", "yok (<why>)".
+// A line without PASSED/FAILED is the old free form: it still passes, so 0.4.0 commits stay valid.
+const READ_LINE = /^[ \t]*(?:cold read|soğuk okuma)\b[^\n:]*:[ \t]*(.*)$/gim;
+const PASS_SCORE = 35;
+const upper = (s) => s.normalize('NFC').replace(/İ/g, 'I').replace(/ı/g, 'i').toUpperCase();
+const PASSED = new Set(['PASSED', 'GEÇTI', 'GECTI']);
+const FAILED = new Set(['FAILED', 'KALDI']);
+
+// Each Cold read line as { line, lang, state: 'passed'|'failed'|'none'|'legacy', score, why }.
+function coldReads(msg) {
+  const reads = [];
+  for (const m of String(msg || '').matchAll(READ_LINE)) {
+    const line = m[0].trim();
+    const lang = (line.match(/^[^:(]*\(([^)]*)\)/) || [])[1] || null;
+    const rest = m[1].trim();
+    // Quotes and end marks are trimmed: with -m "...", the last field may carry the closing quote.
+    const fields = rest.split(',').map((f) => upper(f.replace(/^[\s"'`.;]+|[\s"'`.;]+$/g, '')));
+    const score = (rest.match(/(?:^|[\s,])(\d{1,2})\s*\/\s*50\b/) || [])[1];
+    const read = { line, lang, state: 'legacy', score: score === undefined ? null : Number(score), why: null };
+    if (/^(none|yok)\b/i.test(rest)) read.state = 'none';
+    else if (fields.some((f) => FAILED.has(f))) { read.state = 'failed'; read.why = 'it says FAILED'; }
+    else if (fields.some((f) => PASSED.has(f))) {
+      read.state = 'passed';
+      if (read.score !== null && read.score < PASS_SCORE) { read.state = 'failed'; read.why = `it says PASSED, but ${read.score}/50 is under ${PASS_SCORE}/50`; }
+    }
+    reads.push(read);
+  }
+  return reads;
+}
+
+// The Cold read lines that hold the commit: FAILED, or PASSED with a score under 35/50.
+const failedReads = (msg) => coldReads(msg).filter((r) => r.state === 'failed');
+
+// Why a commit is held, for telemetry: a FAILED cold read counts as a cold_read problem.
 function missingKind(msg) {
   const noWord = !WORD.test(msg);
-  const noRead = !READ.test(msg);
+  const noRead = !READ.test(msg) || failedReads(msg).length > 0;
   if (noWord && noRead) return 'both';
   if (noWord) return 'word_choice';
   if (noRead) return 'cold_read';
@@ -246,8 +281,17 @@ function commitMessage(cmd, cwd) {
 
 const listFiles = (hits) => `${hits.slice(0, 5).join(', ')}${hits.length > 5 ? ', ...' : ''}`;
 
-// The refusal: what is missing, then each step to add it, with an example line.
-function missingNote(hits, lacks) {
+const READ_EXAMPLE = 'Cold read (en): fresh subagent, 1 round, PASSED, 42/50';
+const failedList = (failed) => failed.map((r) => `"${r.line}" (${r.why})`).join(', ');
+const failedSteps = () => [
+  'Fix the text: rewrite each line with a critical finding left, and the lines that pull the score down.',
+  'Run another cold read round with a new reader that never saw the draft (at most three rounds in all). It passes with no critical finding left and a score of 35/50 or more.',
+  'If a finding is only the reader\'s taste, keep the line and explain it: add "Rejected: <finding> (<why>)" under the Cold read line. Do not turn FAILED into PASSED without a new round; after three rounds, stop and ask the user.',
+  `Write the new result on the Cold read line. Example:\n     ${READ_EXAMPLE}`,
+];
+
+// The refusal: what is missing (or which cold read failed), then each step to fix it, with an example line.
+function missingNote(hits, lacks, failed = []) {
   const noWord = lacks.some((l) => /Word choice/.test(l));
   const noRead = lacks.some((l) => /Cold read/.test(l));
   const steps = [];
@@ -257,12 +301,17 @@ function missingNote(hits, lacks) {
   }
   if (noRead) {
     steps.push('Give the final text to a fresh reader that never saw the draft (cold read), and apply what it flags. Mark machine-like sentences first with --scan <file>.');
-    steps.push('Add a "Cold read (<lang>):" line to the same commit message body. Example:\n     Cold read (en): fresh subagent, 1 round, OK');
+    steps.push(`Add a "Cold read (<lang>):" line to the same commit message body: reader, rounds, PASSED or FAILED, score out of 50. Example:\n     ${READ_EXAMPLE}`);
   }
-  steps.push('For an edit with no word choice (typo, link, version), write these two lines instead:\n     Word choice: none (typo fix)\n     Cold read: none (typo fix)');
+  if (failed.length) steps.push(...failedSteps());
+  if (lacks.length) steps.push('For an edit with no word choice (typo, link, version), write these two lines instead:\n     Word choice: none (typo fix)\n     Cold read: none (typo fix)');
   steps.push('Then commit again with the new message.');
+  const why = [
+    lacks.length && `its message has no ${lacks.join(' and no ')}`,
+    failed.length && `its cold read did not pass: ${failedList(failed)}`,
+  ].filter(Boolean).join(', and ');
   return [
-    `sasake: this commit changes text end users read (${listFiles(hits)}) but its message has no ${lacks.join(' and no ')}.`,
+    `sasake: this commit changes text end users read (${listFiles(hits)}) but ${why}.`,
     'To fix it:',
     ...steps.map((s, i) => `  ${i + 1}. ${s}`),
     'Do not bypass this with --no-verify. The server check (sasake ci) runs the same test on every commit in the pull request and fails it.',
@@ -298,16 +347,17 @@ function onCommit(input) {
     telemetry.markCommitBlocked();
     telemetry.track('commit_blocked', { missing: kind, gate: 'agent' });
   }
-  return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: missingNote(hits, missing(msg)) } };
+  return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: missingNote(hits, missing(msg), failedReads(msg)) } };
 }
 
 // git commit-msg hook: the same gate for any agent or person. Returns the refusal text, or null.
 function commitMsg(msgFile, cwd = process.cwd()) {
   const msg = fs.readFileSync(msgFile, 'utf8').replace(/^#.*$/gm, '');
   const lacks = missing(msg);
+  const failed = failedReads(msg);
   const kind = missingKind(msg);
   const telemetry = getTelemetry();
-  if (!lacks.length) {
+  if (!lacks.length && !failed.length) {
     if (telemetry && telemetry.consumeCommitBlocked()) {
       telemetry.track('commit_passed_after_block', { gate: 'git_hook' });
     }
@@ -322,7 +372,7 @@ function commitMsg(msgFile, cwd = process.cwd()) {
     telemetry.markCommitBlocked();
     telemetry.track('commit_blocked', { missing: kind, gate: 'git_hook' });
   }
-  return missingNote(hits, lacks);
+  return missingNote(hits, lacks, failed);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -415,16 +465,34 @@ function ci(args = [], cwd = process.cwd(), env = process.env) {
     facing++;
     hits.forEach((f) => changed.add(f));
     const [subject, ...body] = gitOut(root, ['log', '-1', '--format=%s%x00%B', sha]).split('\0');
-    const lacks = missing(body.join('\0'));
-    if (!lacks.length) continue;
+    const msg = body.join('\0');
+    const lacks = missing(msg);
+    const bad = failedReads(msg);
+    if (!lacks.length && !bad.length) {
+      const legacy = coldReads(msg).filter((r) => r.state === 'legacy');
+      if (legacy.length) {
+        out(`::notice title=${escProp(`sasake: commit ${short(sha)} uses the old cold read line`)}::${escData(
+          `"${legacy[0].line}" has no PASSED or FAILED. It passes for now. From 0.5.0 write: ${READ_EXAMPLE}`)}`);
+      }
+      continue;
+    }
     failed++;
-    out(`::error title=${escProp(`sasake: commit ${short(sha)} lacks word notes`)}::${escData(
-      `${short(sha)} "${subject}" changes text end users read (${listFiles(hits)}) but its message has no ${lacks.join(' and no ')} (missing: ${missingKind(body.join('\0'))}). `
-      + 'Add them to the commit message body (git commit --amend for the last commit, git rebase -i for an older one), then push again. '
-      + 'For an edit with no word choice, write "Word choice: none (<why>)" and "Cold read: none (<why>)". Do not bypass this check.')}`);
+    if (lacks.length) {
+      out(`::error title=${escProp(`sasake: commit ${short(sha)} lacks word notes`)}::${escData(
+        `${short(sha)} "${subject}" changes text end users read (${listFiles(hits)}) but its message has no ${lacks.join(' and no ')} (missing: ${missingKind(msg)}). `
+        + 'Add them to the commit message body (git commit --amend for the last commit, git rebase -i for an older one), then push again. '
+        + `Write the cold read result as "${READ_EXAMPLE}". `
+        + 'For an edit with no word choice, write "Word choice: none (<why>)" and "Cold read: none (<why>)". Do not bypass this check.')}`);
+    }
+    if (bad.length) {
+      out(`::error title=${escProp(`sasake: commit ${short(sha)} failed its cold read`)}::${escData(
+        `${short(sha)} "${subject}" changes text end users read (${listFiles(hits)}) but its cold read did not pass: ${failedList(bad)}. `
+        + 'Fix the text, run another cold read round with a new reader (at most three), or explain a rejected finding on a "Rejected:" line; '
+        + `then write the new result (${READ_EXAMPLE}) with git commit --amend or git rebase -i, and push again. Do not bypass this check.`)}`);
+    }
   }
   if (skippedAll.size) out(`::notice title=sasake::${escData(skipNote([...skippedAll]))}`);
-  out(`sasake: ${shas.length} commit(s) in ${short(base)}..${short(head)}, ${facing} change user-facing text, ${failed} lack word notes.`);
+  out(`sasake: ${shas.length} commit(s) in ${short(base)}..${short(head)}, ${facing} change user-facing text, ${failed} fail the word notes or the cold read.`);
   const strict = env.SASAKE_STRICT === '1' || env.SASAKE_STRICT === 'true';
   const scan = ciScan(root, [...changed], strict);
   return failed || scan ? 1 : 0;
@@ -473,4 +541,4 @@ if (require.main === module && process.argv[2] === 'commit-msg') {
   });
 }
 
-module.exports = { run, isUserFacing, userFacingState, findConfig, fileKind, commitMsg, missingNote, ci };
+module.exports = { run, isUserFacing, userFacingState, findConfig, fileKind, commitMsg, missingNote, coldReads, failedReads, ci };

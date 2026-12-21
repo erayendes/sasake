@@ -1,6 +1,6 @@
 # Cold read
 
-The writer cannot hear its own text: a model that wrote "a seamless experience" reads it back as fine. A cold reader is a second agent that never saw the draft, the notes or the word checks. It gets only the final text and judges it by ear, the way a user would.
+The writer cannot hear its own text: a model that wrote "a seamless experience" reads it back as fine. A cold reader is a second agent that never saw the draft, the notes or the word checks. It gets only the final text and judges it by ear, the way a user would. It also gives a score, so the result can be measured and written in the commit.
 
 ## Who reads
 
@@ -23,14 +23,31 @@ Do not give it the old version, the reason a word was chosen, the example lists 
 Fill in the brackets and send it as is:
 
 ```text
-You are a native [language] speaker in [country] and an ordinary user of this app. Read each line below as you would see it in the app or the store.
+You are a native [language] speaker in [country] and an ordinary user of this app. Read each line below as you would see it in the app or the store. Judge by ear, not by rules.
 
-List every line that a native speaker would not write or say this way: it sounds translated, like an ad, stiff or bureaucratic; two words do not go together; the tone is wrong for where it appears; or it is hard to understand on first reading. For each one give:
-- the line as it is
-- a natural version, written again from its meaning. Keep every fact, number, name, limit and condition; add nothing that is not in the line
-- a reason in a few words
+1. Findings. List every line that a native speaker would not write or say this way. Do not list lines that are fine, and do not rewrite them to your taste. For each one write:
 
-Do not list lines that are fine, and do not rewrite them to your taste. Judge by ear, not by rules. If every line is fine, answer only: OK
+Line: <the line as it is>
+Severity: critical | major | minor
+Rewrite: <a natural version, written again from its meaning>
+Why: <a few words>
+
+Severity:
+- critical: the meaning is wrong, or a user cannot understand it on first reading
+- major: it reads like a translation or like machine text; stiff, bureaucratic or ad-like; two words do not go together; the tone is wrong for where it appears
+- minor: a matter of taste
+
+The rewrite keeps every fact, number, name, limit and condition, and adds nothing that is not in the line. If every line is fine, write "Findings: none".
+
+2. Score. Score the whole text from 1 to 10 on each axis, then add them up. End your answer with this block, filled in, and nothing after it:
+
+SCORE
+directness: <1-10>   (says the point first, no detours)
+rhythm: <1-10>       (sentence lengths and sounds vary like speech)
+trust: <1-10>        (trusts the reader; no over-explaining or repeating)
+naturalness: <1-10>  (a native speaker would write it this way)
+density: <1-10>      (every word earns its place; nothing missing)
+total: <sum>/50
 
 Style rules of this project: [rules, or "none"]
 
@@ -38,19 +55,42 @@ Lines:
 [where it appears] | [text]
 ```
 
+If the answer has no `SCORE` block or its total does not add up, ask the same reader once to send the block again. If it still does not, the round does not count: start it again with a new reader.
+
 ## Rounds
 
-1. Take each natural version, or a better one of your own that keeps its fix. Do not keep a flagged line unchanged unless the reader is plainly wrong (a product name, a quoted text, a legal term); say which and why in the evidence.
-2. Give the changed text to a new cold reader. Stop when it answers `OK`, or after three rounds.
-3. Each language gets its own reader. Never let one reader check a translation against its source.
+1. **Sort each finding first (skeptic filter).** Before you change anything, put each finding in one of two groups:
+   - **real problem**: the line is wrong, unclear, or reads as translated or machine-made. Apply the rewrite, or a better one of your own that keeps its fix.
+   - **reader's taste**: the reader is plainly wrong (a product name, a quoted text, a legal term, a fixed UI label) or only prefers another wording. Keep the line, and write it in the evidence on a `Rejected:` line with the reason.
+
+   A critical finding can be rejected only when the reader misread a fixed term; say so in the reason.
+2. **Run another round** when a critical finding is left (not fixed and not rejected), or the total is under 35/50. Give the changed text to a new cold reader that never saw the earlier rounds.
+3. **Stop** when no critical finding is left and the total is 35/50 or more. That round is PASSED.
+4. **Three rounds at most.** If the third round still has a critical finding left or a total under 35/50, the result is FAILED. Do not commit it: tell the user what is left and let them decide.
+5. **Each language gets its own reader and its own rounds.** Never let one reader check a translation against its source.
 
 ## Evidence
 
-Add one line per language to the commit body, next to the word choice block:
+Write one result line per language in the commit body, next to the word choice block. The score is the one from the last round:
 
 ```text
-Cold read (tr): codex, 2 rounds, 4 of 31 lines rewritten
-Cold read (en): fresh subagent, 1 round, OK
+Cold read (<lang>): <reader>, <N> round(s), PASSED|FAILED, <score>/50
 ```
 
-An edit with no new wording (a typo, a link, a version number) says `Cold read: none (typo fix)`.
+Under it, one `Rejected:` line per finding you did not apply:
+
+```text
+Cold read (tr): codex, 2 rounds, PASSED, 41/50
+Rejected: "Face ID" → "yüz tanıma" (product name; Apple's Turkish UI keeps "Face ID")
+Cold read (en): fresh subagent, 1 round, PASSED, 44/50
+```
+
+Turkish commit bodies may write `Soğuk okuma (tr): codex, 2 tur, GEÇTİ, 41/50` (`KALDI` for FAILED). The commit gate reads both.
+
+An edit with no new wording (a typo, a link, a version number) needs no reader and says:
+
+```text
+Cold read (<lang>): none (typo fix)
+```
+
+The commit gate holds a commit whose Cold read line says FAILED, or says PASSED with a score under 35/50. A line in the old free form (no PASSED or FAILED) still passes for now, but write the new form.

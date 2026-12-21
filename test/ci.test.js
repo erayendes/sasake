@@ -68,7 +68,7 @@ test('ci: with both notes it passes', () => {
   const res = r.ci(base, 'HEAD');
   assert.strictEqual(res.status, 0, res.stdout + res.stderr);
   assert.doesNotMatch(res.stdout, /::error/);
-  assert.match(res.stdout, /2 commit\(s\).*2 change user-facing text, 0 lack/);
+  assert.match(res.stdout, /2 commit\(s\).*2 change user-facing text, 0 fail/);
   r.done();
 });
 

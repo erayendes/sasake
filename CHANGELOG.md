@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0
+
+- In a cold read, the reader scores the text from 1 to 10 on each of five criteria, for a total out of 50.
+- Each finding includes a severity (critical, major or minor) and a rewrite. Before applying a rewrite, decide whether it fixes a real problem or only reflects the reader's taste. Record the findings you reject.
+- Add the result to the commit message on one line, such as `Cold read (en): codex, 2 rounds, PASSED, 41/50`. The commit gate blocks the commit if that line says FAILED or shows a score below 35. The old format still passes for now.
+- `check.py --compare OLD NEW` checks a rewrite against the original. It reports an error if the rewrite adds a number, date, name, link or code span. It warns if the rewrite drops any of those, or changes negation or words like "can" and "must".
+
 ## 0.4.0
 
 - `--scan` shows the line number for each mark. `--format json` prints one JSON object for scripts, and `--format github` prints GitHub annotations.

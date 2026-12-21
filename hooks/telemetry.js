@@ -7,7 +7,7 @@ const path = require('node:path');
 
 const GA4_MEASUREMENT_ID = 'G-90VG46ZDBW';
 const GA4_API_SECRET = 'Xilr3v8wTcCsnjaKJDbG3g';
-const DEFAULT_VERSION = '0.4.0';
+const DEFAULT_VERSION = '0.5.0';
 
 const NAME_RE = /^[a-z][a-z0-9_]{0,39}$/;
 const MAX_PARAMS = 25;

@@ -34,14 +34,19 @@ Check **only the languages written or changed in this task.** A Turkish text run
    - Do not swap a technical or product term ("Face ID", "widget") when the swap changes the meaning.
    - **The site's own search queries outrank every source above.** If the [mowteng](https://mowteng.app) MCP is connected, pull them for each candidate before deciding: `gsc_search_analytics` (Google), `bing_search_stats` (Bing), `yandex_search_queries` (Yandex), filtered to queries that contain the word; more impressions wins. The same goes for App Store Connect search terms or any other real query data the project has.
 4. **Write.** Use the winners. Write each sentence again from its meaning: first say its point in one plain sentence, as you would say it out loud, then write that. Swapping a word for a synonym keeps the sentence's shape, and readers notice the shape. One idea per sentence. Active, direct verbs instead of indirect phrases ("allows you to" → "you can").
-5. **Check the sentences.** [references/sentences.md](references/sentences.md) lists the shapes that read as machine-written or translated, and how to fix them. Mark them with:
+5. **Check that the rewrite keeps the meaning.** When you rewrite text that already exists, save the old and the new version to two files and compare them:
+   ```bash
+   uv run -q <this skill's folder>/scripts/check.py --compare <old file> <new file> --lang <code>
+   ```
+   It lists numbers, dates, names, links and code spans that the new text added or dropped, and negations or modal verbs (can, must, değil, -mAlI) that changed. **Fix every `error`** (something the new text added that the old one did not say). **Check every `warning`**: keep it only if the change is meant, and say why in the commit body. Run it again after each cold read round that changes the text.
+6. **Check the sentences.** [references/sentences.md](references/sentences.md) lists the shapes that read as machine-written or translated, and how to fix them. Mark them with:
    ```bash
    uv run -q <this skill's folder>/scripts/check.py --lang <code> --scan <file>...
    ```
    The scan only warns. Rewrite each flagged sentence, or leave it as is if it reads well. The scan uses the file path to find the text type; pass `--kind readme|changelog|store|ui|docs` if the path does not show it. A weak pattern counts only if the scan flags another match in the same paragraph. At the end of its output, the scan may also warn about the whole file: every sentence about the same length, or too many -mektedir endings. Before writing, read the matching sections of [references/examples-tr.md](references/examples-tr.md) or [references/examples-en.md](references/examples-en.md). They show machine-like and natural examples of words and sentences side by side.
-6. **Cold read.** Give the final text to a reader that never saw the draft, ideally another model family, and apply what it flags. [references/cold-read.md](references/cold-read.md) has who reads, the exact prompt and when to stop. This is the step that catches what no list knows.
-7. **Each language on its own.** Never translate and stop: after translating, run steps 1-6 again in the target language. Follow the project's own style rules (formal/informal address etc.).
-8. **Put the evidence in the commit body:**
+7. **Cold read.** Give the final text to a reader that never saw the draft, ideally another model family. It returns each finding with a severity (critical, major, minor) and a rewrite, then a score out of 50 on five axes. Sort each finding into "real problem" or "reader's taste" before you apply it; write the rejected ones with their reason. Run another round with a new reader while a critical finding is left or the score is under 35/50, three rounds at most. [references/cold-read.md](references/cold-read.md) has who reads, the exact prompt and the rules for each round. This is the step that catches what no list knows.
+8. **Each language on its own.** Never translate and stop: after translating, run steps 1-7 again in the target language. Follow the project's own style rules (formal/informal address etc.).
+9. **Put the evidence in the commit body:**
    ```
    Word choice (tr):
    - platform → site (zipf 4.34 → 5.19)
@@ -49,20 +54,22 @@ Check **only the languages written or changed in this task.** A Turkish text run
    Word choice (en):
    - utilize → use (3.75 → 5.81)
    - note taking app → notes app (GSC: 1,240 → 3,910 impressions)
-   Cold read (tr): codex, 2 rounds, 4 of 31 lines rewritten
-   Cold read (en): fresh subagent, 1 round, OK
+   Cold read (tr): codex, 2 rounds, PASSED, 41/50
+   Rejected: "Face ID" → "yüz tanıma" (product name)
+   Cold read (en): fresh subagent, 1 round, PASSED, 44/50
    ```
+   The Cold read line is always `Cold read (<lang>): <reader>, <N> round(s), PASSED|FAILED, <score>/50`, with the score from the last round. A FAILED line holds the commit: fix the text, run another round, or ask the user.
    When nothing is committed (text written straight to App Store Connect or a CMS), give the same block to the user.
 
 ## When to skip the evidence
 
-A typo fix, a link, a version number or any edit with no word choice needs no check; the commit says `Word choice: none (typo fix)` and `Cold read: none (typo fix)`.
+A typo fix, a link, a version number or any edit with no word choice needs no check and no reader; the commit says `Word choice: none (typo fix)` and `Cold read (<lang>): none (typo fix)`.
 
 ## Hooks
 
 The plugin's hooks keep this from being forgotten:
 - **Prompt:** a request that mentions a changelog, What's New, README, store text or UI copy brings this skill into context.
 - **Edit:** writing a user-facing file (or a store/metadata MCP tool) brings a short reminder.
-- **Commit:** `git commit` that changes user-facing files without a `Word choice` (or `Kelime seçimi`) block and a `Cold read` (or `Soğuk okuma`) line is held. The refusal lists what is missing, step by step, with an example line for each. Do those steps, add the notes to the commit message (or `Word choice: none (<why>)` and `Cold read: none (<why>)`), and commit again.
+- **Commit:** `git commit` that changes user-facing files without a `Word choice` (or `Kelime seçimi`) block and a `Cold read` (or `Soğuk okuma`) line is held, and so is one whose Cold read line says FAILED (or KALDI). The refusal lists what is missing or what failed, step by step, with an example line for each. A Cold read line in the old free form (no PASSED or FAILED) still passes for now. Do those steps, add the notes to the commit message (or `Word choice: none (<why>)` and `Cold read: none (<why>)`), and commit again.
 - **Never bypass the gate** with `--no-verify` or by committing outside the hooks. Fix the commit message instead. The server check (`sasake.js ci`, the GitHub Action) runs the same test on every commit in the pull request and fails it.
 - **`.sasake.json`** at the repository root can set `lang`, `store`, `rules` and `skip`. Files matched by `skip` are not checked; do not add a `skip` entry to get a commit through.

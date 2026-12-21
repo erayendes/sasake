@@ -64,7 +64,13 @@ uv run check.py --lang en --scan README.md --format github --strict
 
 Before writing, the agent also reviews examples of words and sentences in [Turkish](skills/sasake/references/examples-tr.md) and [English](skills/sasake/references/examples-en.md), with machine-like wording shown alongside natural alternatives.
 
-Lists only catch what someone has seen before. So the last step is a **cold read**. A second agent that hasn't seen the draft, ideally from a different model family, reads only the final text as a user would. It flags every line a native speaker wouldn't write that way and suggests a natural rewrite for each. The writer makes those edits, and a new reader checks the text again. The prompt and the rules are in [references/cold-read.md](skills/sasake/references/cold-read.md).
+Lists only catch what someone has seen before. So the last step is a **cold read**. A second agent that hasn't seen the draft, ideally from a different model family, reads only the final text as a user would. It flags every line a native speaker wouldn't write that way and suggests a natural rewrite for each. The reader marks each problem as critical, major or minor and scores the text out of 50. If a critical problem remains or the score is below 35, run another round, up to three rounds in total. Add the result to the commit message on one line, such as `Cold read (en): codex, 2 rounds, PASSED, 41/50`. The commit gate blocks the commit if that line says FAILED. The prompt and rules are in [references/cold-read.md](skills/sasake/references/cold-read.md).
+
+A rewrite must keep the facts. `--compare` checks the rewrite against the original. If the rewrite adds a number, date, name, link or code span, the command reports an error and exits with status 1. It warns if the rewrite drops any of those, turns a yes into a no, or changes what is possible or required (for example, "can" becomes "must").
+
+```bash
+uv run check.py --compare old.md new.md --lang en
+```
 
 ## Your own search data: mowteng
 
