@@ -21,10 +21,10 @@ _DISCOUNT = r"\d+(?:[.,]\d+)?\s?%\s?(?:off|indirim)\b|%\s?\d+(?:[.,]\d+)?\s?indi
 _NUMBERED = ("step", "issue", "rule", "tip", "reason", "question", "player", "bug", "ticket", "task", "lesson", "chapter", "level", "round",
              "photo", "picture", "image", "item", "slide", "page", "screen", "version", "option", "device", "file", "team", "room", "track",
              "episode", "day", "week", "goal", "section", "part", "stage", "game", "match", "test", "note", "table", "figure", "order", "slot",
-             "adım", "kural", "hata", "soru", "ipucu", "neden", "oyuncu", "görev", "ders", "bölüm", "seviye", "tur", "fotoğraf", "resim", "sayfa", "ekran", "sürüm", "seçenek", "cihaz", "dosya", "takım", "oda", "gün", "hafta", "hedef", "not",
-             *(rf"#{digits}{joint}" for digits in (r"\d", r"\d\d", r"\d\d\d") for joint in (",", " and", ", and", " ve", " &")))
+             "adım", "kural", "hata", "soru", "ipucu", "neden", "oyuncu", "görev", "ders", "bölüm", "seviye", "tur", "fotoğraf", "resim", "sayfa", "ekran", "sürüm", "seçenek", "cihaz", "dosya", "takım", "oda", "gün", "hafta", "hedef", "not")
+_LISTED = tuple(rf"#{digits}{joint}" for digits in (r"\d", r"\d\d", r"\d\d\d") for joint in (",", " and", ", and", " ve", " &"))
 _RANKING = (
-    r"(?<![\w#])" + "".join(rf"(?<!{word}\s)" for word in _NUMBERED)
+    r"(?<![\w#])" + "".join(rf"(?<!{word}\s)" for word in (*(rf"\b{noun}" for noun in _NUMBERED), *_LISTED))
     + r"#1\b(?!\s*[:)]|,?\s*(?:and|ve|&)?\s*#\d)|\b(?:best app|en iyi uygulama)\b"
     r"|\b(?:top[- ]rated|most[- ]downloaded|number[- ]one)\s+(?:\w+\s+)?apps?\b"
     r"|\ben\s+çok\s+indirilen\s+(?:\w+\s+)?uygulama|\b(?:bir|1)\s+numaralı\s+(?:\w+\s+)?uygulama"

@@ -56,8 +56,9 @@ _SENSORY = (
     # Bare "in red" may describe the product itself, so it needs an instruction around it.
     rf"|\b(?:fix|correct|check|complete|fill\s+(?:in|out)|review|edit|update|enter|select|choose)\b[^.!?]{{0,60}}"
     rf"\b(?:(?:fields?|entries)\s+in\s+{_COLORS_EN}\b"
-    # "Choose from 3 items in red or blue" names the colors on sale.
+    # "Choose from 3 items in red or blue" names the colors on sale; "Fix the items in red and purple" does not.
     rf"|(?:items?|boxes)\s+in\s+{_COLORS_EN}\b(?!\s+(?:or|and)\s+(?:{_COLORS_EN}|black|white|pink|purple|brown|navy|beige|silver|gold)\b))"
+    rf"|\b(?:fix|correct|check|complete|review|update)\s+(?:(?:the|all|any|your)\s+)*(?:items?|boxes)\s+in\s+{_COLORS_EN}\b"
     rf"|\b(?:fields?|items?|entries|boxes)\s+in\s+{_COLORS_EN}\s+(?:are|is)\s+(?:required|invalid|missing|mandatory)\b"
     rf"|\b(?:{_COLORS_TR}|aşağıdaki|yukarıdaki|alttaki|üstteki|sağdaki|soldaki)\s+(?:renkli\s+)?"
     r"(?:düğme|buton|bağlantı|simge|alan|kutu)\w*\s+(?:\w+\s+)?"

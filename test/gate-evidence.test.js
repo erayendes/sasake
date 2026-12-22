@@ -309,6 +309,17 @@ test('the agent gate reads a commit command the way the shell does', () => {
     // Only a run would tell what this file holds. The git hook reads it.
     [['README.md'], [], 'git log -1 --format=%B | sed s/a/b/ > msg.txt && git commit --amend -F msg.txt', false],
     [['README.md'], [], 'git commit --amend --no-edit', true],
+    [['README.md'], [], 'git commit --dry-run', false],
+    [['README.md'], [], 'git commit --dry-run && git commit -m docs', true],
+    // The amend changes the commit made just before it in the same command.
+    [['README.md'], [], `git commit -m "docs\n\n${ok}" && git commit --amend -m docs`, true],
+    [['README.md'], [], `git commit -m "docs\n\n${ok}" && git commit --amend --no-edit`, false],
+    [[], ['README.md', 'a.js'], `git add README.md && git commit -m "docs\n\n${ok}" && git add a.js && git commit --amend -m docs`, true],
+    [[], ['README.md', 'a.js'], `git commit -m "docs\n\n${ok}" README.md && git commit --amend -m docs`, true],
+    // A message that is also a part of a path.
+    [[], [], "sed -i '' 's/0/1/' README.md && git commit -am README", true],
+    [[], [], 'cp /tmp/x.md docs/README.md && git add docs && git commit -m "docs"', true],
+    [[], [], 'echo Hi > README.md && git add :/ && git commit -m docs', true],
     [[], ['a.js'], 'git commit -m "rename changelog -> CHANGELOG" a.js', false],
     [[], [], `cat > README.md <<'EOF'\nHi\nEOF\ngit add README.md && git commit -m docs`, true],
   ];
@@ -333,6 +344,13 @@ test('an unfinished review is not evidence, and a list line that starts with "fi
   r.stage('README.md', 'Hello\n');
   assert.match(r.gate(`docs\n\nWord choice: Pending review\n${READ}`) || '', /no "Word choice/);
   assert.strictEqual(r.gate(`docs\n\nWord choice (en):\n- fixes: kept, it is the common word (5.1)\n${READ}`), null);
+  for (const text of ['review pending', 'The review is still pending.', 'awaiting review', 'waiting for approval', 'inceleme bekliyor']) {
+    assert.match(r.gate(`docs\n\nWord choice: ${text}\n${READ}`) || '', /no "Word choice/, text);
+    assert.strictEqual(coldReads(`Cold read: ${text}`)[0].state, 'failed', text);
+  }
+  for (const text of ['review stays, users know it (5.4)', 'the approved texts, unchanged; for 11 draft texts the approval is still pending']) {
+    assert.strictEqual(r.gate(`docs\n\nWord choice (en): ${text}\n${READ}`), null, text);
+  }
   for (const line of ['Sam, 1 round, pending review', 'Sam, 1 round, score:30/50', 'Sam, 1 round, ,']) {
     assert.strictEqual(coldReads(`Cold read (en): ${line}`)[0].state, 'failed', line);
   }

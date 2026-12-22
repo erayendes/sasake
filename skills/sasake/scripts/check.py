@@ -619,7 +619,7 @@ def readability(paragraphs: list[str], lang: str) -> int:
 HTML_CODE = r"pre|code|kbd|samp|script|style|textarea"  # elements that show or use their text as typed
 KEEP_TOKEN = re.compile(
     rf"(?P<whole><(?P<key>(?i:{HTML_CODE}))>`+</(?P=key)>"       # <kbd>`</kbd>: the backtick opens nothing
-    r"|(?m:^ {0,3}\[[^\]\n]+\]:[ \t]+\S+)"                       # the target of a link definition
+    r"|(?m:^ {0,3}\[[^\]\n]+\]:(?:[ \t]+|[ \t]*\n[ \t]*)\S+)"     # the target of a link definition
     r"|\]\([ \t]*<[^<>\n]*>|\]\([ \t]+[^\s()<>]+)"               # link targets that LINK_TARGET does not match
     rf"|`+|<!--|<(?P<close>/?)(?P<name>(?i:{HTML_CODE}))(?![\w-])[^<>`]*>"
 )
@@ -1429,12 +1429,12 @@ def _moved_numbers(old: str, new: str):
 
 
 def _dotted_times(text: str, times: set) -> str:
-    """TDK writes 14.30, which is also a decimal. It is a time when one of the texts has 14:30, unless it is a price."""
+    """TDK writes 14.30, which is also a decimal. It is a time when only one of the texts has 14:30, unless it is a price."""
     def spell(m):
         time = m[0].replace(".", ":")
         dotted = m.lastgroup == "number" and re.fullmatch(r"[+−-]?(?:[01]?\d|2[0-3])\.[0-5]\d", m[0])
         price = re.search(r"[₺$€£][ \t]*\Z", text[max(0, m.start() - 4):m.start()]) or re.match(
-            r"[ \t]*(?:[₺$€£%]|(?:TL|TRY|USD|EUR|GBP|(?i:lira|dolar|euro|avro|sterlin))\b)", text[m.end():m.end() + 12])
+            r"[ \t]*(?:[₺$€£%]|(?:TL|TRY|USD|EUR|GBP)\b|(?i:lira|dolar|euro|avro|sterlin))", text[m.end():m.end() + 12])
         return time if dotted and not price and _fact_key(("time", time)) in times else m[0]
     return _COMPARE_TOKEN.sub(spell, text)
 
@@ -1444,7 +1444,7 @@ def compare(old: str, new: str, lang: str) -> list[dict]:
     if lang == "tr":  # "5 mi" asks a question in Turkish. A no-break space keeps "mi" from being read as miles.
         old, new = (re.sub(rf"(\d|\b(?i:{'|'.join(_SCALE_POWER)}))[ \t]+(?=mi\b)", "\\1\u00a0", text) for text in (old, new))
         before, after = ({_fact_key(("time", m[0])) for m in _COMPARE_TOKEN.finditer(text) if m.lastgroup == "time"} for text in (old, new))
-        old, new = (_dotted_times(text, before | after) for text in (old, new))
+        old, new = (_dotted_times(text, before ^ after) for text in (old, new))
     old_parts, old_neg, old_mod = _comparison_parts(old, lang)
     new_parts, new_neg, new_mod = _comparison_parts(new, lang)
     names = {value for parts in (old_parts, new_parts) for kind, value in _facts(parts, set()) if kind == "name"}

@@ -200,7 +200,10 @@ const READ_LINE_RE = /^[ \t]*(?:COLD READ|SOĞUK OKUMA|SOGUK OKUMA)(?:\s*\([^):\
 const EMPTY_FIELD = /^(?:[-–—.…?\s]*|(?:PENDING|TODO|TBD|SKIPPED|MISSING|NOT (?:YET )?(?:RUN|DONE)(?: YET)?|N\/A|BEKLEMEDE|YAPILMADI|YAPILACAK)[.!]*)$/;
 const PROMISE = /^(?:(?:TODO|TBD)\b|(?:PENDING|BEKLEMEDE|YAPILACAK)(?:\s*[:;,(–—-]|\s+(?:REVIEW|CHECK|APPROVAL|READ|RUN|RESULT|WORK)))/; // not "pending stays, users know it"
 const TRAILER = /^\s*(?:(?:[A-Za-z]+-)+[Bb]y|Change-Id|Refs|Fixes|Closes|Resolves|(?:Bug|Issue)(?=:\s*#?\d+\s*$)):\s/; // read before the "- " of a list is cut
-const isEmpty = (field) => EMPTY_FIELD.test(upper(field)) || PROMISE.test(upper(field));
+// "review pending", "the review is still pending": a few words with nothing else, so a note after real evidence passes.
+const REVIEW = '(?:REVIEW|CHECK|APPROVAL|READ|RESULT|INCELEME|KONTROL|ONAY|OKUMA)';
+const WAITING = new RegExp(`^(?:(?:[^\\s,;:]+\\s+){0,3}${REVIEW}\\s+(?:IS\\s+)?(?:STILL\\s+)?(?:PENDING|TODO|TBD|BEKLIYOR|BEKLEMEDE|YAPILACAK)|(?:AWAITING|WAITING FOR|NEEDS)\\s+(?:[^\\s,;:]+\\s+){0,3}${REVIEW})[.!]*$`);
+const isEmpty = (field) => [EMPTY_FIELD, PROMISE, WAITING].some((re) => re.test(upper(field)));
 // An arrow between two words is evidence, whatever the words are.
 const isEvidence = (text) => /[^\s-]\s*(?:→|->)\s*\S/.test(text) || (!isEmpty(text.replace(/^\s*[-*]\s+/, '')) && !TRAILER.test(text));
 // A Word choice header counts only with content: text after its colon, or a line of evidence under it.
@@ -703,7 +706,7 @@ function commitDetails({ args, cmdCwd, heredoc }, rawCmd, written) {
   if (file !== undefined) msg = read(file);
   else if (messages.length) msg = messages.join('\n\n');
   else if (reused) msg = git(cmdCwd, ['log', '-1', '--format=%B', reused, '--']) || null;
-  return { msg, all: has('-a', '--all'), include: has('-i', '--include'), amend, paths };
+  return { msg, reused, all: has('-a', '--all'), include: has('-i', '--include'), amend, paths, dryRun: has('--dry-run', '--short', '--porcelain', '--long') };
 }
 
 const readText = (file) => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
@@ -734,7 +737,7 @@ function addedFiles({ args, cmdCwd }) {
 // Whether one of the paths, or all files when there are none, takes in this file.
 const covers = ({ paths, cwd }, file) => !paths.length || paths.some((p) => {
   const full = path.resolve(cwd, p);
-  return !isPlainPath(p) || /[*?[]/.test(p) || file === full || file.startsWith(full === path.sep ? full : full + path.sep);
+  return !isPlainPath(p) || /^:|[*?[]/.test(p) || file === full || file.startsWith(full === path.sep ? full : full + path.sep);
 });
 
 const listFiles = (hits) => `${hits.slice(0, 5).join(', ')}${hits.length > 5 ? ', ...' : ''}`;
@@ -785,7 +788,8 @@ function onCommit(input) {
   const outer = [];
   const written = new Map();
   const commitCmds = [];
-  const committed = new Set(); // repositories whose staged files an earlier commit in this command takes
+  const latest = new Map(); // the last commit this command makes in each repository
+  const stagedGone = new Set(); // repositories whose staged files an earlier commit in this command takes
   let addCmds = [];
   for (const c of parsed) {
     if (c.tokens[0] === '(') { outer.push(shellCwd); continue; }
@@ -804,9 +808,14 @@ function onCommit(input) {
     if (g.subcmd === 'add') addCmds.push(g);
     else if (g.subcmd === 'commit') {
       const details = commitDetails(g, cmd, new Map(written));
+      if (details.dryRun) continue;
       const root = repoRoot(g.cmdCwd);
-      commitCmds.push({ ...details, cwd: g.cmdCwd, root, addCmds, stagedGone: committed.has(root) });
-      if (!details.paths.length || details.include) { committed.add(root); addCmds = []; }
+      const before = latest.get(root);
+      if (before && details.reused === 'HEAD') details.msg = before.msg;
+      const commit = { ...details, cwd: g.cmdCwd, root, addCmds, before, stagedGone: stagedGone.has(root) };
+      commitCmds.push(commit);
+      latest.set(root, commit);
+      if (!details.paths.length || details.include) { stagedGone.add(root); addCmds = []; }
     }
   }
   if (!commitCmds.length) return null;
@@ -814,34 +823,39 @@ function onCommit(input) {
   const telemetry = getTelemetry();
   let skipMessage = null;
   let anyChecked = false;
+  // A name in a message is not a write.
+  const withoutMessages = commitCmds.flatMap(({ msg }) => (msg || '').split('\n').map((l) => l.trim()).filter((l) => l.length > 3))
+    .reduce((text, l) => text.replace(new RegExp(`(^|[\\n"'])[ \\t]*${escape(l)}[ \\t]*(?=$|[\\n"'])`, 'g'), '$1'), cmd);
+  // The files a commit takes, as lists; null where git fails.
+  const commitFiles = ({ all, include, amend, paths, cwd: commitCwd, addCmds: adds, before, stagedGone: gone }) => {
+    const only = paths.length && paths.every(isPlainPath) ? ['--', ...paths] : [];
+    // With paths and no -i, git commits those files alone, staged or not.
+    const alone = only.length > 0 && !include;
+    const lists = alone ? (adds.length ? [gitFiles(commitCwd, ['ls-files', '--full-name', '--others', '--exclude-standard', '-z', ...only])] : [])
+      : adds.flatMap(addedFiles);
+    if (!gone) lists.push(gitFiles(commitCwd, ['diff', '--cached', '--name-only', '-z', ...(include ? [] : only)]));
+    if (all || paths.length) lists.push(gitFiles(commitCwd, ['diff', '--name-only', '-z', ...only]));
+    if (amend) lists.push(...(before ? commitFiles(before) : [headFiles(commitCwd)]));
+    // Files this command writes before it commits: git does not show them yet.
+    const prefix = git(commitCwd, ['rev-parse', '--show-prefix']).trim();
+    const takes = [...(all || paths.length ? [{ paths, cwd: commitCwd }] : []), ...(alone ? [] : adds).map((a) => ({ paths: readOptions(a.args, []).paths, cwd: a.cmdCwd }))];
+    const writes = takes.length ? new Set([...written.keys(), ...shellWrites(withoutMessages).map((f) => path.resolve(commitCwd, f))]) : [];
+    lists.push([...writes].filter((file) => takes.some((t) => covers(t, file)))
+      .map((file) => path.posix.normalize(prefix + path.relative(commitCwd, file).replace(/\\/g, '/'))).filter((rel) => rel && !rel.startsWith('..')));
+    return lists;
+  };
   for (const cc of commitCmds) {
-    const { msg, all, include, amend, paths, cwd: commitCwd, root, stagedGone } = cc;
+    const { msg, cwd: commitCwd, root } = cc;
     if (msg === null) continue; // editor commit
     anyChecked = true;
     const kind = missingKind(msg);
     if (!kind) continue;
-    const only = paths.length && paths.every(isPlainPath) ? ['--', ...paths] : [];
-    // With paths and no -i, git commits those files alone, staged or not.
-    const alone = only.length > 0 && !include;
-    const lists = alone ? (cc.addCmds.length ? [gitFiles(commitCwd, ['ls-files', '--full-name', '--others', '--exclude-standard', '-z', ...only])] : [])
-      : cc.addCmds.flatMap(addedFiles);
-    if (!stagedGone) lists.push(gitFiles(commitCwd, ['diff', '--cached', '--name-only', '-z', ...(include ? [] : only)]));
-    if (all || paths.length) lists.push(gitFiles(commitCwd, ['diff', '--name-only', '-z', ...only]));
-    if (amend) lists.push(headFiles(commitCwd));
+    const lists = commitFiles(cc);
     // Outside a repository git refuses the commit itself.
     if (lists.includes(null) && git(commitCwd, ['rev-parse', '--git-dir'])) {
       return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: STAGED_ERROR } };
     }
     const files = lists.flatMap((list) => list || []);
-    // Files this command writes before it commits: git does not show them yet. A name in the message is not a write.
-    const withoutMessage = msg.split('\n').reduce((text, l) => (l.trim().length > 3 ? text.replace(l.trim(), '') : text), cmd);
-    const prefix = git(commitCwd, ['rev-parse', '--show-prefix']).trim();
-    const takes = [...(all || paths.length ? [{ paths, cwd: commitCwd }] : []), ...(alone ? [] : cc.addCmds).map((a) => ({ paths: readOptions(a.args, []).paths, cwd: a.cmdCwd }))];
-    for (const file of takes.length ? new Set([...written.keys(), ...shellWrites(withoutMessage).map((f) => path.resolve(commitCwd, f))]) : []) {
-      if (!takes.some((t) => covers(t, file))) continue;
-      const rel = path.posix.normalize(prefix + path.relative(commitCwd, file).replace(/\\/g, '/'));
-      if (rel && !rel.startsWith('..')) files.push(rel);
-    }
     const { hits, skipped } = classify(files, root);
     if (!hits.length) {
       if (skipped.length && detectAgent(input) === 'claude') skipMessage = { systemMessage: skipNote(skipped) };

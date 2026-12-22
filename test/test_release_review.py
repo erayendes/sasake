@@ -57,6 +57,9 @@ class Compare(unittest.TestCase):
             with self.subTest(old=old):
                 self.assertEqual(kinds(old, new, "tr"), [])
         self.assertIn(("error", "added number"), kinds("Saat 09:00.", "Saat 9.00. Ücret ₺9.00.", "tr"))
+        for new in ("Saat 09:00. Biletler 9.00 liradan başlıyor.", "Saat 9.00. Biletler 9.00 liradan başlıyor.", "Saat 09:00. Oran 9.00."):
+            with self.subTest(new=new):
+                self.assertIn(("error", "added number"), kinds("Saat 09:00.", new, "tr"))
         self.assertIn(("error", "added code"), kinds("`--time=14.30`", "`--time=14:30`", "tr"))
         self.assertIn(("error", "added time"), kinds("Open at 9.00", "Open at 09:00", "en"))
 
@@ -111,7 +114,7 @@ class Fix(unittest.TestCase):
         text = "Use `grep '<script' index.html`.\nRun `git diff main...HEAD`."
         self.assertEqual(fix(text), text)
         self.assertEqual(fix('A 5" screen. Go  there. Say "a  b".'), 'A 5" screen. Go there. Say "a  b".')
-        for kept in ('Type `"` in the "Search" box. Run `git diff main...HEAD`.', "[Changes][diff]\n\n[diff]:  /compare/v1...v2",
+        for kept in ("Go to [Changes][x].\n\n[x]:\n  ../compare/v1...v2\n", 'Type `"` in the "Search" box. Run `git diff main...HEAD`.', "[Changes][diff]\n\n[diff]:  /compare/v1...v2",
                      'Do not put `"` in a file name.\n\nShe said "hello".\nRun `git diff main...HEAD`.', "Press ` twice.\n\nRun `git diff main...HEAD`.",
                      "[diff]( /compare/v1...v2 )", "[diff](</compare/a  b...v2>)"):
             with self.subTest(kept=kept):
@@ -188,7 +191,7 @@ class Rules(unittest.TestCase):
                 self.assertEqual(found(text, "en", "ui"), [])
         self.assertIn("tidy closer", found("It just works. Period.", "en", "ui"))
         for text in ("Fields marked in red are required.", "Items in red are required.", "Fix the fields in red.",
-                     "Check the fields in red and try again.", "Check the fields in red or contact support.", "Check the fields in red and yellow.", "Fix the fields in red and submit the form."):
+                     "Check the fields in red and try again.", "Check the fields in red or contact support.", "Check the fields in red and yellow.", "Fix the items in red and purple.", "Check all boxes in red or orange.", "Fix the fields in red and submit the form."):
             with self.subTest(text=text):
                 self.assertIn("color or position only", found(text, "en", "ui"))
 
@@ -202,7 +205,8 @@ class Rules(unittest.TestCase):
                 self.assertNotIn("store ranking claim", found(text, "en", "store", "description"))
         for text in ("The #1 planner", "#1 in productivity", "We're #1!", "Rated #1 by teams", "Türkiye'nin #1 uygulaması", "Plan more. #1 planner.", "We reached #1 in Germany.",
                      "🏆 #1 budgeting app in 30 countries", "• #1 in Finance", "★ #1 Photo Editor ★", "Currently #1 in Europe",
-                     "Finans kategorisinde #1 uygulama.", "Notely: #1 Notes App", "Dünyada #1 uygulama", "App Store #1 planner"):
+                     "Finans kategorisinde #1 uygulama.", "Notely: #1 Notes App", "Dünyada #1 uygulama", "App Store #1 planner",
+                     "Today #1 in Finance", "Bugün #1 finans uygulaması"):
             with self.subTest(text=text):
                 self.assertIn("store ranking claim", found(text, "en", "store", "description"))
         self.assertIn("wasted keyword", found("ÜCRETSİZ,not", "tr", "store", "keywords"))
