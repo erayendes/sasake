@@ -99,10 +99,14 @@ def _save_cache(key: Path, body: bytes):
         pass  # A read-only cache should not discard a successful response.
 
 
-def fetch(url: str, headers: dict | None = None, data: bytes | None = None, *, cacheable: bool = True) -> bytes | None:
-    """GET or POST with a 30-day disk cache, a polite delay and one retry on 429/5xx."""
+def fetch(url: str, headers: dict | None = None, data: bytes | None = None, *, cacheable: bool = True,
+          account: str = "", auth: str | None = None) -> bytes | None:
+    """GET or POST with a 30-day disk cache, a polite delay and one retry on 429/5xx.
+
+    `auth` holds a password, so it stays out of the cache file name. `account` keeps accounts apart.
+    """
     global _last_call
-    digest = hashlib.sha256((url + json.dumps(headers or {})).encode())
+    digest = hashlib.sha256((url + json.dumps(headers or {}) + account).encode())
     if data is not None:
         digest.update(b"\0" + data)
     key = CACHE / digest.hexdigest()
@@ -111,11 +115,12 @@ def fetch(url: str, headers: dict | None = None, data: bytes | None = None, *, c
             return key.read_bytes()
     except OSError:
         pass
+    sent = {"User-Agent": UA, **(headers or {}), **({"Authorization": auth} if auth else {})}
     for attempt in range(2):
         time.sleep(max(0.0, 0.4 - (time.time() - _last_call)))
         _last_call = time.time()
         try:
-            req = urllib.request.Request(url, data=data, headers={"User-Agent": UA, **(headers or {})})
+            req = urllib.request.Request(url, data=data, headers=sent)
             with urllib.request.urlopen(req, timeout=6) as r:
                 body = r.read()
             if cacheable:
@@ -325,14 +330,13 @@ def search_volumes(terms: list[str], lang: str, region: str | None = None) -> di
     if not login or not login.strip() or not password or not password.strip():
         return regional_volumes(terms, region or REGION.get(lang, lang))
     auth = base64.b64encode(f"{login}:{password}".encode()).decode("ascii")
-    headers = {"Authorization": f"Basic {auth}", "Content-Type": "application/json"}
     url = "https://api.dataforseo.com/v3/keywords_data/google_ads/search_volume/live"
     volumes = {}
     # Each request costs the same for up to 1,000 keywords, across all candidate sets.
     keywords = list(dict.fromkeys(term.lower() for term in terms))
     for i in range(0, len(keywords), 1000):
         data = json.dumps([{"keywords": keywords[i:i+1000], "language_code": lang}]).encode()
-        body = fetch(url, headers, data)
+        body = fetch(url, {"Content-Type": "application/json"}, data, account=login, auth=f"Basic {auth}")
         try:
             for row in json.loads(body)["tasks"][0]["result"]:
                 if type(row["search_volume"]) is int and row["search_volume"] >= 0 and isinstance(row["keyword"], str):

@@ -577,7 +577,8 @@ function parseShellCommands(cmd) {
           const body = [];
           while (i < s.length) {
             const end = s.indexOf('\n', i) < 0 ? s.length : s.indexOf('\n', i);
-            const text = s.slice(i, end).replace(/\r$/, '').replace(tabs ? /^\t+/ : /^/, '');
+            const row = s.slice(i, end).replace(/\r$/, '');
+            const text = tabs ? row.replace(/^\t+/, '') : row;
             // In $(cat <<EOF ... EOF) the closing parenthesis may stand right after the tag.
             if (nested && text.startsWith(`${tag})`)) { i += s.slice(i, end).indexOf(tag) + tag.length; break; }
             i = end + 1;

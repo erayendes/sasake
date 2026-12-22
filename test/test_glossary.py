@@ -157,6 +157,13 @@ class WordTests(unittest.TestCase):
         self.assertEqual(req.get_header("Authorization"), "Basic " + base64.b64encode(b"test:pass").decode())
         self.assertEqual(req.get_header("Content-type"), "application/json")
         self.assertEqual(json.loads(req.data), [{"language_code": "en", "keywords": ["platform", "site", "website"]}])
+        # The cache file name must not depend on the password, but another account has its own cache.
+        os.environ["DATAFORSEO_PASSWORD"] = "new"
+        self.assertEqual(out, self.cli(*args))
+        self.urlopen.assert_called_once()
+        os.environ["DATAFORSEO_LOGIN"] = "other"
+        self.assertEqual(out, self.cli(*args))
+        self.assertEqual(self.urlopen.call_count, 2)
 
 
 if __name__ == "__main__":

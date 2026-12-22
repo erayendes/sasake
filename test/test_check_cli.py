@@ -40,8 +40,8 @@ class CheckCLI(unittest.TestCase):
         path = self.write("guide.md", marker + "Skip—this  one...\n~~~\n" + marker + "~~~\nCheck—this  line...")
         out = self.cli("--lang", "en", "--scan", path, "--fix", "--format", "json")
         self.assertEqual([f["line"] for f in json.loads(out.stdout)["findings"]], [6])
-        self.assertIn("Skip—this  one...", path.read_text())
-        self.assertTrue(path.read_text().endswith("Check—this line…"))
+        self.assertIn("Skip—this  one...", path.read_text(encoding="utf-8"))
+        self.assertTrue(path.read_text(encoding="utf-8").endswith("Check—this line…"))
 
     def test_skip_patterns_and_utf8_rules_like_project_config(self):
         self.write(".sasake.json", json.dumps({"lang": "en", "skip": ["/docs\\tmp/**"], "rules": "house.json"}))
@@ -62,7 +62,7 @@ class CheckCLI(unittest.TestCase):
         header = "\ufeff---\ntitle: Wait  now...\n---\n"
         path = self.write("draft.md", header + "Try  again...")
         self.cli("--lang", "en", "--scan", path, "--fix")
-        self.assertEqual(path.read_text(), header + "Try again…")
+        self.assertEqual(path.read_text(encoding="utf-8"), header + "Try again…")
 
     def test_json_contract(self):
         self.write("guide.md", "# Help\n\nOpen the menu.\n\nJust\nclick—here.\n\n- Not only maps.\n")
@@ -138,7 +138,7 @@ class CheckCLI(unittest.TestCase):
         source = "[Help](guide.md)  Find  this... `a | b\ncode  stays...` now  done...\n```a  b...``` Wait ...\n"
         path = self.write("help.md", source)
         self.cli("--lang", "en", "--scan", "help.md", "--fix")
-        self.assertEqual(path.read_text(),
+        self.assertEqual(path.read_text(encoding="utf-8"),
                          "[Help](guide.md)  Find this… `a | b\ncode  stays...` now done…\n```a  b...``` Wait …\n")
 
     def test_fix_only_changes_prose_around_quotes_and_links(self):
@@ -147,7 +147,7 @@ class CheckCLI(unittest.TestCase):
         quote = self.write("quote.md", '"Wait...  here"')
         self.cli("--lang", "en", "--scan", "guide.md", "quote.md", "--fix")
         self.assertEqual(path.read_bytes(), (protected + " then go…").encode())
-        self.assertEqual(quote.read_text(), '"Wait...  here"')
+        self.assertEqual(quote.read_text(encoding="utf-8"), '"Wait...  here"')
 
     def test_fix_json_preserves_keys_escapes_and_layout(self):
         raw = ('{\r\n  "Wait...  now"  : [ "Wait...now", {"x  y..." : "Go   home..."} ],\r\n'
@@ -158,7 +158,7 @@ class CheckCLI(unittest.TestCase):
         expected = raw.replace("Wait...now", "Wait…now").replace("Go   home...", "Go home…")
         expected = expected.replace("0041  word...", "0041 word…")
         self.assertEqual(path.read_bytes(), expected.encode())
-        self.assertEqual(bad.read_text(), '{"key  name...": "A  b..."')
+        self.assertEqual(bad.read_text(encoding="utf-8"), '{"key  name...": "A  b..."')
 
     def test_rules_extend_builtins_and_deduplicate_labels(self):
         self.write("rules.json", json.dumps([RULE, {**RULE, "kind": "cap", "lang": "en"}]))
@@ -168,7 +168,7 @@ class CheckCLI(unittest.TestCase):
         self.assertEqual([(f["label"], f["severity"]) for f in findings],
                          [("dash", "warning"), ("project term", "warning")])
         self.assertIn("Try panel.", self.cli(*args).stdout)
-        self.assertEqual(path.read_text(), "Widget—here.")
+        self.assertEqual(path.read_text(encoding="utf-8"), "Widget—here.")
 
     def test_bad_rules_and_config_are_usage_errors(self):
         path = self.write("p.md", "Wait  here...")
@@ -183,7 +183,7 @@ class CheckCLI(unittest.TestCase):
             with self.subTest(bad=bad):
                 self.write(".sasake.json", bad)
                 self.assertIn(".sasake.json", self.cli(*args, code=2).stderr)
-        self.assertEqual(path.read_text(), "Wait  here...")
+        self.assertEqual(path.read_text(encoding="utf-8"), "Wait  here...")
 
     def test_project_defaults_rules_and_root_relative_skip(self):
         self.write(".sasake.json", json.dumps({
@@ -203,7 +203,7 @@ class CheckCLI(unittest.TestCase):
         override = json.loads(self.cli("--lang", "en", *args, cwd=cwd).stdout)
         self.assertEqual([f["label"] for f in override["findings"]], ["project term"])
         for path in skipped:
-            self.assertEqual(path.read_text(), "Widget  here...")
+            self.assertEqual(path.read_text(encoding="utf-8"), "Widget  here...")
 
     def test_inline_rules_from_scanned_project(self):
         self.write("project/.sasake.json", json.dumps({"lang": "de", "rules": [{**RULE, "lang": "de"}]}))

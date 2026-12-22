@@ -31,7 +31,9 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '20'
-      - run: npm test
+      # Same files as `npm test`. cmd.exe does not expand the pattern, and neither does Node 20.
+      - run: node --test test/*.test.js
+        shell: bash
       - run: node cli/sasake.js install --dry-run --all
       - name: Word check works offline and picks the common word
         shell: bash

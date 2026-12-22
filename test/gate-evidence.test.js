@@ -190,7 +190,8 @@ test('Word choice evidence: a promise is not evidence, a word that looks like a 
   r.done();
 });
 
-test('the agent gate also holds a commit when git cannot list unstaged or new files', () => {
+// Windows does not run a shell script named git from PATH.
+test('the agent gate also holds a commit when git cannot list unstaged or new files', { skip: process.platform === 'win32' && 'needs a fake git on PATH' }, () => {
   const { run } = require('../hooks/sasake.js');
   const r = repo();
   r.stage('a.js', '1\n');
