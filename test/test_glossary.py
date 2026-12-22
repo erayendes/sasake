@@ -40,7 +40,7 @@ class WordTests(unittest.TestCase):
         return patcher.start()
 
     def cli(self, *args, code=0):
-        out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8", write_through=True)
+        out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8", newline="\n", write_through=True)
         err = io.StringIO()
         with patch.object(sys, "argv", ["check.py", *args]), redirect_stdout(out), redirect_stderr(err):
             try:

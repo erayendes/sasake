@@ -892,7 +892,8 @@ def read_json(path: Path):
 
 
 def project_config(paths: list[str], *, include_cwd: bool = True) -> tuple[Path, dict]:
-    starts = ([Path.cwd()] if include_cwd else []) + [Path(path).resolve().parent for path in paths]
+    # On Windows the working directory can be a short name (RUNNER~1), and `skipped` compares resolved paths.
+    starts = ([Path.cwd().resolve()] if include_cwd else []) + [Path(path).resolve().parent for path in paths]
     for start in dict.fromkeys(starts):
         for root in (start, *start.parents):
             path = root / ".sasake.json"

@@ -74,6 +74,7 @@ class StoreTests(unittest.TestCase):
         path = self.write("en-US/keywords.txt", "planner,\n INK,ink")
         self.assertIn(f"{path}:1: keyword already in name or subtitle: planner", scan(path, output="text"))
         github = scan(path, lang="tr", output="github")
+        path = str(path).replace(":", "%3A")  # the drive letter on Windows
         self.assertIn(f"::notice file={path},line=1,title=sasake keyword already in name or subtitle%3A planner", github)
         self.assertIn(f"::warning file={path},line=2,title=sasake repeated keyword%3A ink", github)
 
