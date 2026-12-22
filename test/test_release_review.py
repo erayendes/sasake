@@ -51,9 +51,12 @@ class Compare(unittest.TestCase):
 
     def test_turkish_clock_spelling_changes_nothing_else(self):
         for old, new in [("Saat 9.00 ile 18.00 arası açık.", "Saat 09:00 ile 18:00 arası açık."), ("9 kişi, saat 9.00", "9 kişi, saat 09:00"),
-                         ("Fiyat 14.30 TL, saat 14:30.", "Fiyat 14,30 TL, saat 14:30."), ("5 bın", "5 bin")]:
+                         ("Fiyat 14.30 TL, saat 14:30.", "Fiyat 14,30 TL, saat 14:30."), ("5 bın", "5 bin"),
+                         ("Fiyat 14.30 TL, toplantı 14.30'da.", "Fiyat 14.30 TL, toplantı 14:30'da."), ("Limit 5 bin mi?", "Limit 5.000 mi?"),
+                         ("Hafta içi 14:30, cumartesi 14.30.", "Hafta içi 14.30, cumartesi 14.30.")]:
             with self.subTest(old=old):
                 self.assertEqual(kinds(old, new, "tr"), [])
+        self.assertIn(("error", "added number"), kinds("Saat 09:00.", "Saat 9.00. Ücret ₺9.00.", "tr"))
         self.assertIn(("error", "added code"), kinds("`--time=14.30`", "`--time=14:30`", "tr"))
         self.assertIn(("error", "added time"), kinds("Open at 9.00", "Open at 09:00", "en"))
 
@@ -67,7 +70,7 @@ class Compare(unittest.TestCase):
         for old, new in [("Is it 5 km?", "Is it 5 miles?"), ("Does it weigh 10 kg?", "Does it weigh 10 g?")]:
             with self.subTest(old=old):
                 self.assertIn(("error", "added number"), kinds(old, new))
-        for old, new in [("Max 5 GB.", "Max 5 GB?"), ("Max 5 KG.", "Max 5 kg."), ("10 MILES", "10 miles"), ("Max 5 MB.", "Max 5 mb.")]:
+        for old, new in [("Max 5 GB.", "Max 5 GB?"), ("Max 5 KG.", "Max 5 kg."), ("Max 5 Kg.", "Max 5 kg."), ("Run 5 Km.", "Run 5 km."), ("10 MILES", "10 miles"), ("Max 5 MB.", "Max 5 mb.")]:
             with self.subTest(old=old):
                 self.assertEqual(kinds(old, new), [])
 
@@ -107,9 +110,15 @@ class Fix(unittest.TestCase):
             return check.call_tool("fix_text", {"text": text})
         text = "Use `grep '<script' index.html`.\nRun `git diff main...HEAD`."
         self.assertEqual(fix(text), text)
-        for before in ("```html\n<pre>\n```\n\n", "```html\n<code>\n```\n\nUse <code>x</code> here. ", "<!--\n<pre>\n-->\n",
+        self.assertEqual(fix('A 5" screen. Go  there. Say "a  b".'), 'A 5" screen. Go there. Say "a  b".')
+        for kept in ('Type `"` in the "Search" box. Run `git diff main...HEAD`.', "[Changes][diff]\n\n[diff]:  /compare/v1...v2",
+                     'Do not put `"` in a file name.\n\nShe said "hello".\nRun `git diff main...HEAD`.', "Press ` twice.\n\nRun `git diff main...HEAD`.",
+                     "[diff]( /compare/v1...v2 )", "[diff](</compare/a  b...v2>)"):
+            with self.subTest(kept=kept):
+                self.assertEqual(fix(kept), kept)
+        for before in ("    grep '<!--' index.html\n\n", "Open:\n\n    <pre>\n\n", "Press <kbd>`</kbd>. Use `ls`. ", "Press ` twice.\n\n", "```html\n<pre>\n```\n\n", "```html\n<code>\n```\n\nUse <code>x</code> here. ", "<!--\n<pre>\n-->\n",
                        'The "<pre>" element. ', "```\n<pre>\n```\n"):
-            for after in ("", "\n\n<pre>a  b</pre>", "\n\nClose it with `</pre>`."):
+            for after in ("", "\n\n<pre>a  b</pre>", "\n\nClose it with `</pre>`.", "\n\n    </pre>", "\n\n<!-- a  b -->"):
                 with self.subTest(before=before, after=after):
                     self.assertEqual(fix(before + "Wait  now..." + after), before + "Wait now…" + after)
 
@@ -164,7 +173,7 @@ def mcp(name, **arguments):
 
 class Rules(unittest.TestCase):
     def test_turkish_nouns_are_not_questions(self):
-        for text in ("Alarmı kapat.", "Platformu seçin.", "Formu doldurun.", "Bu yılın platformudur.", "Hangi platformu?", "Hangi platformu seçtiniz?",
+        for text in ("Alarmı kapat.", "Platformu seçin.", "Formu doldurun.", "Bu yılın platformudur.", "Hipotermi belirtilerini öğrenin.", "Hangi platformu?", "Hangi platformu seçtiniz?",
                      "Uygulama neden bildirim göndermiyor?", "Dosyayı indirmiyor mu?", "Mesajı göndermiş mi?", "Daha önce indirmiş miydiniz?"):
             with self.subTest(text=text):
                 self.assertNotIn("question particle attached", found(text, "tr", "ui"))
@@ -179,7 +188,7 @@ class Rules(unittest.TestCase):
                 self.assertEqual(found(text, "en", "ui"), [])
         self.assertIn("tidy closer", found("It just works. Period.", "en", "ui"))
         for text in ("Fields marked in red are required.", "Items in red are required.", "Fix the fields in red.",
-                     "Check the fields in red and try again.", "Fix the fields in red and submit the form."):
+                     "Check the fields in red and try again.", "Check the fields in red or contact support.", "Check the fields in red and yellow.", "Fix the fields in red and submit the form."):
             with self.subTest(text=text):
                 self.assertIn("color or position only", found(text, "en", "ui"))
 
@@ -188,7 +197,7 @@ class Rules(unittest.TestCase):
         self.assertEqual(found("Fast, free, offline", "en", "store", "description"), [])
         for text in ("Step #1: Pick a photo.", "Fixes issue #1.", "Adım #1: Fotoğraf seçin.", "Rule #1: back up your photos.",
                      "Player #1 starts the round.", "Question #1 of 10", "#1: Pick a photo.", "# 1 week before launch",
-                     "Fixes #3, #2, and #1.", "### 1. Title"):
+                     "Fixes #3, #2, and #1.", "Fixes #10 and #1.", "Select photo #1 and tap Save.", "### 1. Title"):
             with self.subTest(text=text):
                 self.assertNotIn("store ranking claim", found(text, "en", "store", "description"))
         for text in ("The #1 planner", "#1 in productivity", "We're #1!", "Rated #1 by teams", "Türkiye'nin #1 uygulaması", "Plan more. #1 planner.", "We reached #1 in Germany.",

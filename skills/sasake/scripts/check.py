@@ -585,7 +585,7 @@ def _paragraphs(raw: str, suffix: str = "") -> list[Paragraph]:
 
 CODE_SPAN = r"(?<!`)(?P<ticks>`+)(?!`).+?(?<!`)(?P=ticks)(?!`)"
 QUOTATION = r'"[^"]*"|“[^”]*”|«[^»]*»|„[^“”]*[“”]'
-EDIT_QUOTE = re.compile(QUOTATION + r"|‘[^’]*’|(?<!\w)'[^'\n]*'(?!\w)")
+EDIT_QUOTE = re.compile(r"(?<!\d)" + QUOTATION + r"|‘[^’]*’|(?<!\w)'[^'\n]*'(?!\w)")
 URL = r"(?i:https?://|www\.)[^\s<>`\"“”]+"
 LINK_TARGET = r"(?:(?<=\]\()|(?<=\]: ))[^\s()<>]+(?:\([^\s()]*\)[^\s()<>]*)*"
 
@@ -617,10 +617,15 @@ def readability(paragraphs: list[str], lang: str) -> int:
 
 
 HTML_CODE = r"pre|code|kbd|samp|script|style|textarea"  # elements that show or use their text as typed
-KEEP_TOKEN = re.compile(rf"`+|<!--|<(?P<close>/?)(?P<name>(?i:{HTML_CODE}))(?![\w-])[^<>`]*>")
+KEEP_TOKEN = re.compile(
+    rf"(?P<whole><(?P<key>(?i:{HTML_CODE}))>`+</(?P=key)>"       # <kbd>`</kbd>: the backtick opens nothing
+    r"|(?m:^ {0,3}\[[^\]\n]+\]:[ \t]+\S+)"                       # the target of a link definition
+    r"|\]\([ \t]*<[^<>\n]*>|\]\([ \t]+[^\s()<>]+)"               # link targets that LINK_TARGET does not match
+    rf"|`+|<!--|<(?P<close>/?)(?P<name>(?i:{HTML_CODE}))(?![\w-])[^<>`]*>"
+)
 EDIT_TOKEN = re.compile(
     rf"(?P<protected>{URL}|{LINK_TARGET})"
-    r"|`+|\|"                             # inline code delimiters and possible table cells
+    r"|\|"                                # possible table cells
     r"|(?<=\w) {2,}(?=\w)"               # spaces between words
     r"|(?<=\w)\.\.\.(?=\w|\s|[!?\"’”»')\]]|$)"
     r"|(?<=\w )\.\.\.(?=\s*$)"           # a spaced ellipsis at the end
@@ -635,33 +640,60 @@ def _escaped(text: str, start: int) -> bool:
 
 
 def _kept_spans(text: str) -> list[tuple[int, int]]:
-    """Offsets of HTML comments and code elements. A tag shown inside code is an example and opens nothing."""
-    masked, starts, kinds = [], [], []
+    """Offsets --fix leaves alone: code spans, HTML code elements, comments and link targets.
+
+    A tag shown inside code is an example and opens nothing. A paragraph with an unpaired backtick is kept whole.
+    """
+    masked, starts, kinds, ends = [], [], [], {}
     offset = 0
+    blank = True  # a code block by indentation follows a blank line or another line of the same block
     for line, prose in prose_lines(text):
+        indented = line.startswith(("    ", "\t"))
         starts.append(offset)
         kinds.append(prose)
         offset += len(line)
-        if prose is None:
+        example = prose is None or (not prose and (blank if indented else line.lstrip().startswith((">", "|")) or "|" in line))
+        blank = not line.strip() or (indented and blank)
+        if example:
             line = " " * len(line)
-        elif not prose:  # an indented line or a table row: its backticks pair inside the line
+        elif not prose:  # its backticks pair inside the line
             line = re.sub(CODE_SPAN, lambda m: " " * len(m[0]), line).replace("`", " ")
         masked.append(line)
+    # Backticks pair inside a paragraph: a run of lines with prose.
+    paragraph = len(starts)
+    for number in range(len(starts) - 1, -1, -1):
+        if not kinds[number]:
+            paragraph = number
+        ends[number] = paragraph
+    begins, begin = [], 0
+    for number, prose in enumerate(kinds):
+        begin = begin if prose else number + 1
+        begins.append(begin)
+    starts.append(len(text))
     masked = "".join(masked)
     tokens = list(KEEP_TOKEN.finditer(masked))
     pair, last = {}, {}
     for m in reversed(tokens):
         if m[0][0] == "`":
-            pair[m.start()] = last.get(m[0])
-            last[m[0]] = m.end()
-    spans, opened, pos = [], {}, 0
+            key = m[0], ends[bisect_right(starts, m.start()) - 1]
+            pair[m.start()] = last.get(key)
+            last[key] = m.end()
+    spans, opened, unpaired, pos = [], {}, [], 0
     for m in tokens:
         start, end = m.span()
         if start < pos:
             continue
+        if m["whole"]:
+            spans.append((start, end))
+            continue
         if m[0][0] == "`":
-            if not _escaped(masked, start):
-                pos = pair[start] or pos
+            if _escaped(masked, start):
+                continue
+            if pair[start]:
+                pos = pair[start]
+                spans.append((start, pos))
+            else:
+                unpaired.append(start)
             continue
         if m[0] == "<!--":
             close = masked.find("-->", end)
@@ -674,23 +706,39 @@ def _kept_spans(text: str) -> list[tuple[int, int]]:
                 spans.append((same.pop(), end))
         elif not m[0].endswith("/>") and not (masked[start - 1:start] in tuple("'\"“‘") and masked[end:end + 1] in tuple("'\"”’")):
             same.append(start)
+    spans.sort()
     # An element that never closes runs to the end, unless it is an example on an indented line or inside another element.
     unclosed = sorted(start for same in opened.values() for start in same if kinds[bisect_right(starts, start) - 1])
-    covered = 0
-    for start, end in sorted(spans) + [(len(text), len(text))]:
-        outside = next((a for a in unclosed if covered <= a < start), None)
-        if outside is not None:
-            return sorted([*spans, (outside, len(text))])
+    covered, loose, open_tags = 0, iter(unpaired), iter(unclosed)
+    tick, outside = next(loose, None), next(open_tags, None)
+    extra = []
+    for start, end in [*spans, (len(text), len(text))]:
+        while outside is not None and outside < covered:
+            outside = next(open_tags, None)
+        while tick is not None and tick < start:
+            if tick >= covered:  # not inside an element
+                number = bisect_right(starts, tick) - 1
+                extra.append((starts[begins[number]], starts[ends[number]]))
+            tick = next(loose, None)
+        if outside is not None and outside < start:
+            extra.append((outside, len(text)))
+            break
         covered = max(covered, end)
-    return sorted(spans)
+    return sorted(spans + extra)
 
 
 def mechanical_edits(text: str):
-    """Yield offsets in decoded text. Backtick runs must match, even across lines."""
-    inline = None
-    kept = iter(_kept_spans(text))
+    """Yield offsets in decoded text."""
+    spans = _kept_spans(text)
+    parts, pos = [], 0
+    for start, end in spans:
+        if end > pos:
+            start = max(start, pos)
+            parts += text[pos:start], " " * (end - start)
+            pos = end
+    kept = iter(spans)
     keep = next(kept, None)
-    quotes = EDIT_QUOTE.finditer(text)
+    quotes = EDIT_QUOTE.finditer("".join(parts) + text[pos:])  # a quotation mark in code opens no quotation
     quote = next(quotes, None)
     offset = 0
     for line, prose in prose_lines(text):
@@ -705,15 +753,9 @@ def mechanical_edits(text: str):
                     quote = next(quotes, None)
                 if m["protected"] or (keep and keep[0] <= start) or (quote and quote.start() <= start):
                     continue
-                if m[0].startswith("`"):
-                    if inline is None:
-                        if not _escaped(line, m.start()):
-                            inline = m[0]
-                    elif inline == m[0]:
-                        inline = None
-                elif inline is None and m[0] == "|":
+                if m[0] == "|":
                     table = True
-                elif inline is None:
+                else:
                     pending.append((start, offset + m.end(), "…" if m[0] == "..." else " "))
             if not table:
                 yield from pending
@@ -1184,9 +1226,9 @@ _MONTH_EN = (r"Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Ju
 _MONTH_TR = r"Ocak|Şubat|Mart|Nisan|Mayıs|Haziran|Temmuz|Ağustos|Eylül|Ekim|Kasım|Aralık"
 _SCALE_POWER = {"bin": 3, "thousand": 3, "milyon": 6, "million": 6, "milyar": 9, "billion": 9,
                 "trilyon": 12, "trillion": 12}
-_UNITS = {"KB": "KB|kb", "MB": "MB|mb", "GB": "GB|gb", "TB": "TB|tb", "kg": "kg|KG|(?i:kilograms?)", "g": "g|(?i:grams?)", "mg": "mg|MG|(?i:milligrams?|miligram)",
-          "km": "km|KM|(?i:kilomet(?:er|re)s?)", "m": "m|(?i:met(?:er|re)s?)", "cm": "cm|CM|(?i:centimet(?:er|re)s?|santimetre)",
-          "mm": "mm|MM|(?i:millimet(?:er|re)s?|milimetre)", "mi": "mi|(?i:mil(?:es?)?)", "l": "[lL]|(?i:lit(?:er|re)s?)",
+_UNITS = {"KB": "KB|kb", "MB": "MB|mb", "GB": "GB|gb", "TB": "TB|tb", "kg": "[kK][gG]|(?i:kilograms?)", "g": "g|(?i:grams?)", "mg": "mg|MG|Mg|(?i:milligrams?|miligram)",
+          "km": "[kK][mM]|(?i:kilomet(?:er|re)s?)", "m": "m|(?i:met(?:er|re)s?)", "cm": "[cC][mM]|(?i:centimet(?:er|re)s?|santimetre)",
+          "mm": "mm|MM|Mm|(?i:millimet(?:er|re)s?|milimetre)", "mi": "mi|(?i:mil(?:es?)?)", "l": "[lL]|(?i:lit(?:er|re)s?)",
           "ml": "m[lL]|ML|(?i:millilit(?:er|re)s?|mililitre)"}
 # The dot of "p.m." also ends the sentence when a capital letter or nothing follows.
 _AM_PM = r"(?:[aApP][mM]\b|[aApP]\.[mM]\b(?:\.(?!\s*(?:[A-ZÇĞİÖŞÜ]|\Z)))?)"
@@ -1387,20 +1429,22 @@ def _moved_numbers(old: str, new: str):
 
 
 def _dotted_times(text: str, times: set) -> str:
-    """TDK writes 14.30, which is also a decimal. It is a time when only the other text has 14:30."""
+    """TDK writes 14.30, which is also a decimal. It is a time when one of the texts has 14:30, unless it is a price."""
     def spell(m):
         time = m[0].replace(".", ":")
         dotted = m.lastgroup == "number" and re.fullmatch(r"[+−-]?(?:[01]?\d|2[0-3])\.[0-5]\d", m[0])
-        return time if dotted and _fact_key(("time", time)) in times else m[0]
+        price = re.search(r"[₺$€£][ \t]*\Z", text[max(0, m.start() - 4):m.start()]) or re.match(
+            r"[ \t]*(?:[₺$€£%]|(?:TL|TRY|USD|EUR|GBP|(?i:lira|dolar|euro|avro|sterlin))\b)", text[m.end():m.end() + 12])
+        return time if dotted and not price and _fact_key(("time", time)) in times else m[0]
     return _COMPARE_TOKEN.sub(spell, text)
 
 
 def compare(old: str, new: str, lang: str) -> list[dict]:
     """Compare distinct facts, the places of numbers and counts of grammatical cues."""
     if lang == "tr":  # "5 mi" asks a question in Turkish. A no-break space keeps "mi" from being read as miles.
-        old, new = (re.sub(r"(?<=\d)[ \t]+(?=mi\b)", "\u00a0", text) for text in (old, new))
+        old, new = (re.sub(rf"(\d|\b(?i:{'|'.join(_SCALE_POWER)}))[ \t]+(?=mi\b)", "\\1\u00a0", text) for text in (old, new))
         before, after = ({_fact_key(("time", m[0])) for m in _COMPARE_TOKEN.finditer(text) if m.lastgroup == "time"} for text in (old, new))
-        old, new = _dotted_times(old, after - before), _dotted_times(new, before - after)
+        old, new = (_dotted_times(text, before | after) for text in (old, new))
     old_parts, old_neg, old_mod = _comparison_parts(old, lang)
     new_parts, new_neg, new_mod = _comparison_parts(new, lang)
     names = {value for parts in (old_parts, new_parts) for kind, value in _facts(parts, set()) if kind == "name"}

@@ -274,3 +274,67 @@ test('the git hook sees the files of --amend, and a quick second commit is not a
   assert.strictEqual(commit(['--amend', '-m', 'code 2']).status, 0, 'HEAD holds only code');
   r.done();
 });
+
+test('the agent gate reads a commit command the way the shell does', () => {
+  const { run } = require('../hooks/sasake.js');
+  const ok = `${WORD}\n${READ}`;
+  const doc = (body) => `git commit -m "$(cat <<'EOF'\n${body}\nEOF\n)"`;
+  // What is staged, what is changed but not staged, the command, and whether the gate holds it.
+  const cases = [
+    [['README.md'], [], 'git commit -m"test"', true],
+    [['README.md'], [], 'git commit -qm test', true],
+    [['a.js'], [], doc('fix: return 404 for "GET /api/users" when the list is empty'), false],
+    [['README.md'], [], doc(`docs: rename "Sign in" to "Log in" (again)\n\n${ok}`), false],
+    [['README.md'], [], doc('docs: rename "Sign in" to "Log in"'), true],
+    [['README.md'], [], `MSG=$(cat <<'EOF'\ndocs\n\n${ok}\nEOF\n)\ngit commit -m "$MSG"`, false],
+    [[], ['README.md', 'a.js'], 'git add a.js && git commit -m "refactor: x"', false],
+    [[], ['README.md', 'a.js'], 'git add README.md && git commit -m docs', true],
+    [[], ['README.md', 'a.js'], 'F=README.md; git add "$F" && git commit -m docs', true],
+    [[], ['README.md', 'a.js'], 'for f in README.md a.js; do git add "$f"; done; git commit -m docs', true],
+    [[], ['README.md', 'a.js'], `git add README.md && git commit -m "docs\n\n${ok}" && git add a.js && git commit -m code`, false],
+    [[], ['README.md', 'a.js'], 'git add a.js && git commit -m code && git add README.md && git commit -m docs', true],
+    [['README.md'], ['a.js'], 'git commit -m code a.js', false],
+    [['README.md'], ['a.js'], 'git commit -i -m code a.js', true],
+    [[], ['README.md', 'a.js'], 'git add -A && git commit -m code a.js', false],
+    [[], ['README.md', 'a.js'], 'git add -A && git commit -m docs README.md', true],
+    [[], ['a.js'], 'echo Hi > README.md && git add README.md a.js && git commit -m code a.js', false],
+    [['README.md'], [], 'GIT_COMMITTER_DATE="2026-01-01" git commit -m docs', true],
+    [['README.md'], [], 'if true; then git commit -m docs; fi', true],
+    [['README.md'], [], '(cd . && git commit -m docs)', true],
+    [['README.md'], [], 'out=$(git commit -m docs 2>&1)', true],
+    [['README.md'], [], ['bash', '-lc', 'git commit -m docs'], true],
+    [['README.md'], [], `printf 'docs\\n' > msg.txt && git commit -F msg.txt`, true],
+    [['README.md'], [], `cat > msg.txt <<'EOF'\ndocs\n\n${ok}\nEOF\ngit commit -F msg.txt`, false],
+    [['README.md'], [], `printf 'docs\\n' > msg.txt; cat >> msg.txt <<'EOF'\n\n${ok}\nEOF\ngit commit -F msg.txt`, false],
+    // Only a run would tell what this file holds. The git hook reads it.
+    [['README.md'], [], 'git log -1 --format=%B | sed s/a/b/ > msg.txt && git commit --amend -F msg.txt', false],
+    [['README.md'], [], 'git commit --amend --no-edit', true],
+    [[], ['a.js'], 'git commit -m "rename changelog -> CHANGELOG" a.js', false],
+    [[], [], `cat > README.md <<'EOF'\nHi\nEOF\ngit add README.md && git commit -m docs`, true],
+  ];
+  for (const [staged, changed, command, want] of cases) {
+    const r = repo();
+    for (const f of ['README.md', 'a.js']) r.stage(f, '0\n');
+    r.g('commit', '-q', '--no-verify', '-m', 'first');
+    r.stage('b.js', '0\n');
+    r.g('commit', '-q', '--no-verify', '-m', 'code');
+    for (const f of staged) r.stage(f, '1\n');
+    for (const f of changed) fs.writeFileSync(path.join(r.dir, f), '2\n');
+    const res = run('commit', JSON.stringify({ cwd: r.dir, tool_input: { command } }));
+    const reason = res && res.hookSpecificOutput && res.hookSpecificOutput.permissionDecisionReason;
+    assert.strictEqual(Boolean(reason), want, `${command}\n${reason}`);
+    if (want) assert.match(reason, /README\.md/);
+    r.done();
+  }
+});
+
+test('an unfinished review is not evidence, and a list line that starts with "fixes:" is', () => {
+  const r = repo();
+  r.stage('README.md', 'Hello\n');
+  assert.match(r.gate(`docs\n\nWord choice: Pending review\n${READ}`) || '', /no "Word choice/);
+  assert.strictEqual(r.gate(`docs\n\nWord choice (en):\n- fixes: kept, it is the common word (5.1)\n${READ}`), null);
+  for (const line of ['Sam, 1 round, pending review', 'Sam, 1 round, score:30/50', 'Sam, 1 round, ,']) {
+    assert.strictEqual(coldReads(`Cold read (en): ${line}`)[0].state, 'failed', line);
+  }
+  r.done();
+});
