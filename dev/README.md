@@ -2,23 +2,28 @@
 
 | Doc | Read it when |
 |---|---|
-| [README](../README.md) | You want to install it, or see how the hooks work |
+| [ARCHITECTURE](ARCHITECTURE.md) | You want to know which file does what |
+| [DEVELOPMENT](DEVELOPMENT.md) | You set up the repo, run the tests, change a rule or commit |
+| [RELEASE](RELEASE.md) | You publish a new version |
+| [ANALYTICS](ANALYTICS.md) | You change telemetry events, parameters, or the rules that turn telemetry off |
 | [CONTRIBUTING](../.github/CONTRIBUTING.md) | You want to open an issue or a PR |
-| [ANALYTICS](ANALYTICS.md) | You change telemetry events, parameters, or off rules |
-| [test/](../test/) | You change a hook: `node --test` |
+| [evals/](../evals/README.md) | You measure how well the scan or the skill works |
 
-Open work lives in GitHub Issues, not in a TODO file.
+For help using sasake, see [docs/](../docs/README.md). Open work lives in GitHub Issues, not in a TODO file.
 
 ## Folders
 
-| Folder | What goes in it | In git |
-|---|---|---|
-| `dev/` | Developer docs: architecture, setup, releases, QA notes | yes |
-| `docs/` | Public docs | yes |
-| `assets/` | Content the app uses: icons, images, data | yes |
-| `tools/` | Code that makes images, icons and videos (large files it makes go to `notes/`) | yes |
-| `notes/` | Private notes, design, store and marketing files, reports | no |
-| `temp/` | Temporary files, safe to delete | no |
-| `worktrees/` | Git worktrees: `worktrees/<branch>` | no |
+| Folder | What goes in it |
+|---|---|
+| `docs/` | Docs for the people who use sasake |
+| `dev/` | Docs for the people who work on it |
+| `assets/` | Icons and images the project uses |
+| `tools/` | Code that makes images, icons and videos (large files it makes go to `notes/`) |
 
-Each folder has a README that says what goes in it. Code never reads a file from `notes/` or `temp/`.
+Three folders exist only on your computer and never go into git:
+
+- `notes/`: private notes, design and marketing files, reports
+- `temp/`: temporary files, safe to delete at any time
+- `worktrees/`: git worktrees, one folder per branch (`git worktree add worktrees/<branch>`)
+
+Code never reads a file from `notes/` or `temp/`.
