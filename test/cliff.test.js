@@ -1,5 +1,5 @@
 'use strict';
-// The git-cliff template in the README renders the Word choice lines under each entry, indented.
+// The git-cliff template in docs/commit-gate.md renders the Word choice lines under each entry, indented.
 const test = require('node:test');
 const assert = require('node:assert');
 const { execFileSync, spawnSync } = require('node:child_process');
@@ -8,9 +8,9 @@ const os = require('node:os');
 const path = require('node:path');
 
 const hasCliff = spawnSync('git-cliff', ['--version'], { stdio: 'ignore' }).status === 0;
-test('README git-cliff template', { skip: !hasCliff && 'needs git-cliff on PATH' }, () => {
-  const readme = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
-  const toml = readme.match(/```toml\n([\s\S]*?)```/)[1];
+test('docs git-cliff template', { skip: !hasCliff && 'needs git-cliff on PATH' }, () => {
+  const doc = fs.readFileSync(path.join(__dirname, '..', 'docs', 'commit-gate.md'), 'utf8');
+  const toml = doc.match(/```toml\n([\s\S]*?)```/)[1];
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sasake-cliff-'));
   const g = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...a], { cwd: dir });
   g('init', '-q');
