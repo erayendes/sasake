@@ -49,7 +49,7 @@ SHAPES = [
               r"|that['’]s\s+(?:the\s+(?:real\s+win|power\s+of|magic\s+of|beauty\s+of)|why\s+(?:this|that|it)\s+matters)"
               r"|here['’]s\s+why\s+that\s+matters|and\s+that['’]s\s+okay"
               r"|because\s+your\s+(?:time|privacy|data|work|focus)\s+matters[!.]*$)"
-     r"|[.!?:]\s+(?:full\s+stop|(?-i:Period))[.!]*$"  # alone, "Period" is a date range label
+     r"|[.!?]\s+(?:full\s+stop|(?-i:Period))[.!]*$"  # alone, "Period" is a date range label
      r"|(?:^|[.!?:,]\s+)and\s+(?:so\s+)?much\s+more[!.]*$"
      r"|" + _START + r"[A-Z][a-z]+,\s+redefined[.!]*$", "tidy closer", "ban"),
     # Indirect copula substitutes for "is" and "has".

@@ -17,11 +17,13 @@ _DISCOUNT = r"\d+(?:[.,]\d+)?\s?%\s?(?:off|indirim)\b|%\s?\d+(?:[.,]\d+)?\s?indi
 
 # A rank or a download count the listing cannot prove. Each form must name the app, so that
 # "the most downloaded songs" or "top tips" in a description stay unmarked.
-_NOT_RANK = "".join(rf"(?<!\b{word} )" for word in (  # "Step #1" and "issue #1" are numbers, not ranks
-    "step", "issue", "level", "day", "tip", "part", "lesson", "chapter", "round", "bug", "ticket",
-    "adım", "bölüm", "gün", "ders", "seviye", "ipucu"))
+# "#1" is a rank at the start of a sentence or after one of these words. After any other word it is a number: "Step #1".
+_BEFORE_RANK = (
+    r"(?:^\s*|[.!?,;(\"“–—-]\s*|\b(?:the|a|your|our|is|are|was|now|still|rated|ranked|voted|named|as|at|and|reached|hit|new)\s+"
+    r"|['’]\w+\s+|\b\w+n[ıiuü]n\s+)"
+)
 _RANKING = (
-    _NOT_RANK + r"(?<!\w)#\s*1\b|\b(?:best app|en iyi uygulama)\b"
+    _BEFORE_RANK + r"#1\b(?!\s*[:)])|\b(?:best app|en iyi uygulama)\b"
     r"|\b(?:top[- ]rated|most[- ]downloaded|number[- ]one)\s+(?:\w+\s+)?apps?\b"
     r"|\ben\s+çok\s+indirilen\s+(?:\w+\s+)?uygulama|\b(?:bir|1)\s+numaralı\s+(?:\w+\s+)?uygulama"
 )
@@ -41,7 +43,7 @@ _WASTED = {"app", "apps", "free", "uygulama", "uygulamalar", "ücretsiz", "bedav
 
 def _wasted_keyword(text: str) -> bool:
     """App or free as a term of its own in the keywords field."""
-    return not re.search(r"[.!?:;]", text) and any(item.strip().casefold() in _WASTED for item in text.split(","))
+    return not re.search(r"[.!?:;]", text) and any(item.strip().replace("İ", "i").casefold() in _WASTED for item in text.split(","))
 
 
 SHAPES = [

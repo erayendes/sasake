@@ -195,17 +195,20 @@ const PASS_SCORE = 35;
 const upper = (s) => String(s || '').normalize('NFC').replace(/İ/g, 'I').replace(/ı/g, 'i').toUpperCase();
 const WORD_LINE_RE = /^\s*(?:WORD CHOICE|KELIME SEÇIMI|KELIME SECIMI)(?:\s*\([^):\n]*\))?\s*:/;
 const READ_LINE_RE = /^[ \t]*(?:COLD READ|SOĞUK OKUMA|SOGUK OKUMA)(?:\s*\([^):\n]*\))?\s*:\s*\S/;
-const EMPTY_FIELD = /^(?:[-–—.…?\s]*|pending|todo|tbd|skipped|missing|not (?:yet )?(?:run|done)|n\/a|beklemede|yapılmadı|yapılacak)$/i;
-const TRAILER = /^\s*(?:[A-Za-z]+(?:-[A-Za-z]+)+|Refs|Fixes|Closes):\s/; // "Signed-off-by: ...", "Change-Id: ..."
+// Read on upper(): "pending", "TBD", "not run yet", "-", "yapılmadı".
+const EMPTY_FIELD = /^(?:[-–—.…?\s]*|(?:PENDING|TODO|TBD|SKIPPED|MISSING|NOT (?:YET )?(?:RUN|DONE)(?: YET)?|N\/A|BEKLEMEDE|YAPILMADI|YAPILACAK)[.!]*)$/;
+const PROMISE = /^(?:TODO|TBD|PENDING|BEKLEMEDE|YAPILACAK)\b/; // evidence for such a word has an arrow or a number
+const TRAILER = /^\s*(?:(?:[A-Za-z]+-)+by|Change-Id|Refs|Fixes|Closes|Resolves|(?:Bug|Issue)(?=:\s*#?\d+\s*$)):\s/;
+const isEvidence = (text) => !EMPTY_FIELD.test(upper(text)) && !(PROMISE.test(upper(text)) && !/→|->|\d/.test(text)) && !TRAILER.test(text);
 // A Word choice header counts only with content: text after its colon, or a line of evidence under it.
 function hasWordNote(msg) {
   const lines = String(msg || '').split(/\r?\n/);
   const heads = lines.map((l, i) => (WORD_LINE_RE.test(upper(l)) ? i : -1)).filter((i) => i >= 0);
   const filled = (i) => {
     const inline = lines[i].slice(lines[i].indexOf(':') + 1).trim();
-    if (inline) return !EMPTY_FIELD.test(inline);
+    if (inline) return isEvidence(inline);
     const next = lines[i + 1] || '';
-    return !EMPTY_FIELD.test(next.replace(/^\s*[-*]\s+/, '').trim()) && !TRAILER.test(next) && !WORD_LINE_RE.test(upper(next)) && !READ_LINE_RE.test(upper(next));
+    return isEvidence(next.replace(/^\s*[-*]\s+/, '').trim()) && !WORD_LINE_RE.test(upper(next)) && !READ_LINE_RE.test(upper(next));
   };
   return heads.length > 0 && heads.every(filled);
 }
@@ -217,9 +220,9 @@ const missing = (msg) => [!hasWordNote(msg) && '"Word choice (<lang>):" block', 
 // or "Cold read (<lang>): none (<why>)". Turkish: "Soğuk okuma (tr): ..., GEÇTİ|KALDI, 41/50", "yok (<why>)".
 // A line without PASSED/FAILED is the old free form: it still passes, so 0.4.0 commits stay valid.
 // A line that only promises a cold read: "pending", "TODO", "not run yet", "-", "yapılmadı".
-const PLACEHOLDER = /^(?:[-–—.…?\s]*|(?:pending|todo|tbd|later|skipped|missing|not (?:yet )?(?:run|done)|n\/a|beklemede|yapılmadı|yapılacak|sonra)(?=$|[\s,.;:(]).*)$/i;
-const isFailedField = (f) => /^(?:FAILED|KALDI)(?:$|\s|\(|:)/.test(f);
-const isPassedField = (f) => /^(?:PASSED|GEÇTI|GECTI)(?:$|\s|\(|:)/.test(f);
+const PLACEHOLDER = /^(?:[-–—.…?\s]*|(?:pending|todo|tbd|later|skipped|missing|not (?:yet )?(?:run|done)|n\/a|beklemede|yap[ıi]lmad[ıi]|yap[ıi]lacak|sonra)(?=$|[\s,.;:(]).*)$/i;
+const isFailedField = (f) => /^(?:FAILED|KALDI|NOT PASSED|GEÇMEDI|GECMEDI)\b/.test(f);
+const isPassedField = (f) => /^(?:PASSED|GEÇTI|GECTI)\b/.test(f);
 
 // Each Cold read line as { line, lang, state: 'passed'|'failed'|'none'|'legacy', score, why }.
 function coldReads(msg) {
@@ -229,13 +232,13 @@ function coldReads(msg) {
     if (!READ_LINE_RE.test(upper(line))) continue;
     const colon = line.indexOf(':');
     const lang = (line.slice(0, colon).match(/\(([^)]*)\)/) || [])[1] || null;
-    const rest = line.slice(colon + 1).trim();
+    const rest = line.slice(colon + 1).replace(/\s+/g, ' ').trim();
     // Quotes and end marks are trimmed: with -m "...", the last field may carry the closing quote.
-    const fields = rest.split(',').map((f) => upper(f.replace(/^[\s"'`.;]+|[\s"'`.;]+$/g, '')));
+    const fields = rest.split(',').filter((f) => f.trim()).map((f) => upper(f.replace(/^[\s"'`.;]+|[\s"'`.;]+$/g, '')));
     const score = (rest.match(/(?:^|[\s,(])(\d{1,3})\s*\/\s*50\b/) || [])[1];
     const read = { line, lang, state: 'legacy', score: score === undefined ? null : Number(score), why: null };
     if (/^(none|yok)\b/i.test(rest)) read.state = 'none';
-    else if (PLACEHOLDER.test(rest) || rest.split(',').some((f) => EMPTY_FIELD.test(f.replace(/[\s"'`.;]+$/, '').trim()))) { read.state = 'failed'; read.why = 'it is a placeholder, not a result'; }
+    else if (PLACEHOLDER.test(rest) || fields.some((f) => EMPTY_FIELD.test(f))) { read.state = 'failed'; read.why = 'it is a placeholder, not a result'; }
     else if (read.score !== null && (read.score < 1 || read.score > 50)) { read.state = 'failed'; read.why = `${read.score}/50 is not a score out of 50`; }
     else if (fields.some(isFailedField)) { read.state = 'failed'; read.why = 'it says FAILED'; }
     else if (fields.some(isPassedField)) {
@@ -448,11 +451,12 @@ function git(cwd, args) {
   }
 }
 
-// null when git fails: an unreadable index must not look like an empty one.
-function stagedFiles(cwd) {
-  try { return gitOut(cwd, ['diff', '--cached', '--name-only', '-z']).split('\0').filter(Boolean); } catch { return null; }
+// null when git fails: an unreadable list must not look like an empty one.
+function gitFiles(cwd, args) {
+  try { return gitOut(cwd, args, 8000).split('\0').filter(Boolean); } catch { return null; }
 }
-const STAGED_ERROR = 'sasake: could not read the staged files, so this commit was not checked. Run `git status` in the repository, fix the error it shows, then commit again.';
+const stagedFiles = (cwd) => gitFiles(cwd, ['diff', '--cached', '--name-only', '-z']);
+const STAGED_ERROR = 'sasake: could not read the list of changed files, so this commit was not checked. Run `git status` in the repository, fix the error it shows, then commit again.';
 
 // Paths from git are relative to the repository root, whatever folder the command runs in.
 function repoRoot(cwd) {
@@ -660,10 +664,10 @@ function addUntrackedFiles(addCmd) {
   if (updateOnly && !all && !pathspecs.length) return [];
   const lsArgs = ['ls-files', '--full-name', '--others', ...(force ? [] : ['--exclude-standard']), '-z'];
   if (all && !pathspecs.length) {
-    return git(repoRoot(addCmd.cmdCwd), lsArgs).split('\0').filter(Boolean);
+    return gitFiles(repoRoot(addCmd.cmdCwd), lsArgs);
   }
   if (pathspecs.length) {
-    return git(addCmd.cmdCwd, [...lsArgs, '--', ...pathspecs]).split('\0').filter(Boolean);
+    return gitFiles(addCmd.cmdCwd, [...lsArgs, '--', ...pathspecs]);
   }
   return [];
 }
@@ -738,15 +742,14 @@ function onCommit(input) {
     if (!kind) continue;
     const commitCwd = cc.cmdCwd;
     const root = repoRoot(commitCwd);
-    const staged = stagedFiles(commitCwd);
-    const files = staged || [];
+    const lists = [stagedFiles(commitCwd)];
+    if (hasAllFlag || addCmds.length) lists.push(gitFiles(commitCwd, ['diff', '--name-only', '-z']), ...addCmds.map(addUntrackedFiles));
     // Outside a repository git refuses the commit itself.
-    if (!staged && git(commitCwd, ['rev-parse', '--git-dir'])) {
+    if (lists.includes(null) && git(commitCwd, ['rev-parse', '--git-dir'])) {
       return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: STAGED_ERROR } };
     }
+    const files = lists.flatMap((list) => list || []);
     if (hasAllFlag || addCmds.length) {
-      files.push(...git(commitCwd, ['diff', '--name-only', '-z']).split('\0').filter(Boolean));
-      for (const ac of addCmds) files.push(...addUntrackedFiles(ac));
       for (const wf of shellWrites(cmd)) {
         const rel = path.relative(root, path.resolve(commitCwd, wf)).replace(/\\/g, '/');
         files.push(rel && !rel.startsWith('..') ? rel : wf);
@@ -805,8 +808,8 @@ const out = (line) => fs.writeSync(1, `${line}\n`); // sync, so lines keep their
 const escData = (s) => String(s).replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
 const escProp = (s) => escData(s).replace(/:/g, '%3A').replace(/,/g, '%2C');
 
-function gitOut(cwd, args) {
-  return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024, timeout: 60000 });
+function gitOut(cwd, args, timeout = 60000) {
+  return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024, timeout });
 }
 function gitTry(cwd, args) {
   try { return gitOut(cwd, args).trim(); } catch { return ''; }

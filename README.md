@@ -239,7 +239,7 @@ The commit gate still runs in git, and a second agent still does the cold read.
 
 ### GitHub Action
 
-The Action runs the commit gate on the server. It checks every commit in the pull request, including commits made with `--no-verify`. It also scans the changed user-facing files and marks sentences on the lines where they appear.
+The Action runs the commit gate on the server. It checks every commit in the pull request except merge commits. `--no-verify` does not skip this check. It also scans the changed user-facing files and marks sentences on the lines where they appear.
 
 ```yaml
 on: pull_request

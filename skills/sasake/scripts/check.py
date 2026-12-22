@@ -53,7 +53,7 @@ English and Ateşman for Turkish. Higher scores suggest easier reading.
 """
 from __future__ import annotations
 
-import argparse, base64, csv, difflib, hashlib, json, math, os, platform, re, statistics, subprocess, sys, threading, time, urllib.parse, urllib.request, uuid
+import argparse, base64, csv, difflib, hashlib, itertools, json, math, os, platform, re, statistics, subprocess, sys, threading, time, urllib.parse, urllib.request, uuid
 import xml.etree.ElementTree as ET
 from collections import Counter
 from contextlib import redirect_stdout
@@ -615,8 +615,10 @@ def readability(paragraphs: list[str], lang: str) -> int:
     return round(206.835 - 1.015 * words / sentences - 84.6 * syllables / words)
 
 
+HTML_CODE = r"pre|code|kbd|samp|script|style|textarea"  # elements that show or use their text as typed
 EDIT_TOKEN = re.compile(
-    rf"(?P<protected>{URL}|{LINK_TARGET})"
+    rf"(?P<protected>{URL}|{LINK_TARGET}|<!--.*?-->)"
+    rf"|(?P<tag><(?P<close>/?)(?P<name>(?i:{HTML_CODE}))\b[^<>]*(?:>|\s*$))"
     r"|`+|\|"                             # inline code delimiters and possible table cells
     r"|(?<=\w) {2,}(?=\w)"               # spaces between words
     r"|(?<=\w)\.\.\.(?=\w|\s|[!?\"’”»')\]]|$)"
@@ -624,48 +626,47 @@ EDIT_TOKEN = re.compile(
 )
 
 
-# HTML that shows its text as typed. An unclosed element runs to the end. A backtick span that only names a tag is not one.
-HTML_CODE = re.compile(rf"{CODE_SPAN}|(?P<html><(?P<tag>pre|code|kbd|samp|script|style|textarea)\b[^>]*>.*?(?:</(?P=tag)\s*>|\Z))",
-                       re.S | re.I)
-
-
 def mechanical_edits(text: str):
-    """Yield offsets in decoded text, outside HTML code."""
-    code = [m.span() for m in HTML_CODE.finditer(text) if m["html"]]
-    for edit in _markdown_edits(text):
-        if not any(i < edit[1] and edit[0] < j for i, j in code):
-            yield edit
-
-
-def _markdown_edits(text: str):
-    """Backtick runs must match, even across lines."""
+    """Yield offsets in decoded text. Backtick runs must match, even across lines."""
     inline = None
+    element, depth = None, 0  # the open HTML code element and how many of the same name are open in it
+    last_close = {m[1].lower(): m.start() for m in re.finditer(rf"</({HTML_CODE})\b", text, re.I)}
     quotes = EDIT_QUOTE.finditer(text)
     quote = next(quotes, None)
     offset = 0
     for line, prose in prose_lines(text):
-        if prose:
-            pending = []
-            table = False
-            for m in EDIT_TOKEN.finditer(line):
-                start = offset + m.start()
-                while quote and quote.end() <= start:
-                    quote = next(quotes, None)
-                if m["protected"] or (quote and quote.start() <= start):
-                    continue
-                if m[0].startswith("`"):
-                    if inline is None:
-                        prefix = line[:m.start()]
-                        if (len(prefix) - len(prefix.rstrip("\\"))) % 2 == 0:
-                            inline = m[0]
-                    elif inline == m[0]:
-                        inline = None
-                elif inline is None and m[0] == "|":
-                    table = True
-                elif inline is None:
-                    pending.append((start, offset + m.end(), "…" if m[0] == "..." else " "))
-            if not table:
-                yield from pending
+        pending = []
+        table = False
+        for m in EDIT_TOKEN.finditer(line) if prose or "<" in line else ():
+            start = offset + m.start()
+            if m["tag"] and not (inline and depth == 0):
+                name = m["name"].lower()
+                if depth:
+                    if name == element and not m[0].endswith("/>"):
+                        depth += -1 if m["close"] else 1
+                # Outside prose, an element that never closes is an example in a code block.
+                elif not m["close"] and not m[0].endswith("/>") and (prose or last_close.get(name, -1) > start):
+                    element, depth = name, 1
+                continue
+            if depth or not prose:
+                continue
+            while quote and quote.end() <= start:
+                quote = next(quotes, None)
+            if m["protected"] or (quote and quote.start() <= start):
+                continue
+            if m[0].startswith("`"):
+                if inline is None:
+                    prefix = line[:m.start()]
+                    if (len(prefix) - len(prefix.rstrip("\\"))) % 2 == 0:
+                        inline = m[0]
+                elif inline == m[0]:
+                    inline = None
+            elif inline is None and m[0] == "|":
+                table = True
+            elif inline is None and not m["tag"]:
+                pending.append((start, offset + m.end(), "…" if m[0] == "..." else " "))
+        if not table:
+            yield from pending
         offset += len(line)
 
 
@@ -829,8 +830,8 @@ def glossary_rows(path: Path):
             reader = csv.DictReader(stream, delimiter=";" if header.count(";") > header.count(",") else ",")
             fields = reader.fieldnames or []
             locales = [key for key in fields if re.fullmatch(r"[a-zA-Z]{2}(?:[-_][a-zA-Z0-9]{2,8})*", key)]
-            if "term" in fields and ("lang" in fields or locales == ["id"]):
-                locales = []  # One term per row. Here "id" is a row number, not Indonesian.
+            if "term" in fields:  # One term per row. "id" and "no" count the rows here; they are not languages.
+                locales = [] if "lang" in fields else [key for key in locales if key.lower() not in ("id", "no")]
             if not locales and "term" not in fields:
                 raise ValueError(f"{path}: missing term or language columns")
             for row in reader:
@@ -884,10 +885,10 @@ def load_glossary(path: Path, lang: str) -> list[tuple[str, set[str], bool, bool
 
 def base_lang(lang: str) -> str:
     """"en-US", "EN" and "en" use the same rules and word data."""
-    base = re.split("[-_]", lang.strip().lower())[0]
-    if not re.fullmatch(r"[a-z]{2,3}", base):
+    match = re.fullmatch(r"([a-z]{2,3})(?:[-_][a-z0-9]{2,8})*", lang.strip().lower())
+    if not match:
         raise ValueError(f"expected a language code such as en, tr or pt-BR, not {lang!r}")
-    return base
+    return match[1]
 
 
 def matches_glob(path: str, pattern: str) -> bool:
@@ -971,14 +972,14 @@ def github_escape(value: str, *, prop: bool = False) -> str:
     return value.replace(":", "%3A").replace(",", "%2C") if prop else value
 
 
-def store_path(field: str, platform: str | None) -> str:
+def store_path(field: str, platform: str | None, lang: str) -> str:
     """The fastlane file for a field, so text without a file gets the same checks."""
     platform = platform or ("apple" if field in STORE_LIMITS["apple"] else "google")
     if field not in STORE_LIMITS[platform]:
         raise ValueError(f"{platform} has no {field} field")
     if platform == "apple":
-        return f"metadata/-/{field}.txt"
-    return "android/-/changelogs/0.txt" if field == "release_notes" else f"android/-/{field}.txt"
+        return f"metadata/{lang}/{field}.txt"
+    return f"android/{lang}/changelogs/0.txt" if field == "release_notes" else f"android/{lang}/{field}.txt"
 
 
 def store_groups(path: Path, raw: str, lang: str):
@@ -1133,20 +1134,23 @@ _MONTH_EN = (r"Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Ju
 _MONTH_TR = r"Ocak|Şubat|Mart|Nisan|Mayıs|Haziran|Temmuz|Ağustos|Eylül|Ekim|Kasım|Aralık"
 _SCALE_POWER = {"bin": 3, "thousand": 3, "milyon": 6, "million": 6, "milyar": 9, "billion": 9,
                 "trilyon": 12, "trillion": 12}
-_UNITS = {"KB": "KB", "MB": "MB", "GB": "GB", "TB": "TB", "kg": "kg|kilograms?|kilogram", "g": "g|grams?", "mg": "mg|milligrams?|miligram",
-          "km": "km|kilomet(?:er|re)s?", "m": "m|met(?:er|re)s?", "cm": "cm|centimet(?:er|re)s?|santimetre", "mm": "mm|millimet(?:er|re)s?|milimetre",
-          "mi": "mi|mil(?:es?)?", "l": "[lL]|lit(?:er|re)s?", "ml": "m[lL]|millilit(?:er|re)s?|mililitre"}
+_UNITS = {"KB": "KB|kb", "MB": "MB|mb", "GB": "GB|gb", "TB": "TB|tb", "kg": "kg|KG|kilograms?", "g": "g|grams?", "mg": "mg|MG|milligrams?|miligram",
+          "km": "km|KM|kilomet(?:er|re)s?", "m": "m|met(?:er|re)s?", "cm": "cm|CM|centimet(?:er|re)s?|santimetre",
+          "mm": "mm|MM|millimet(?:er|re)s?|milimetre", "mi": "mi|mil(?:es?)?", "l": "[lL]|lit(?:er|re)s?",
+          "ml": "m[lL]|ML|millilit(?:er|re)s?|mililitre"}
+# The dot of "p.m." also ends the sentence when a capital letter or nothing follows.
+_AM_PM = r"(?:[aApP][mM]\b|[aApP]\.[mM]\b(?:\.(?!\s*(?:[A-ZÇĞİÖŞÜ]|\Z)))?)"
 _COMPARE_TOKEN = re.compile(
     rf"(?P<code>(?ms:^[ \t]*(?P<fence>~{{3,}}(?!~)|\x60{{3,}}(?!\x60))[^\n]*\n.*?^[ \t]*(?P=fence)[ \t]*$)|{CODE_SPAN})"
     rf"|(?P<URL>{URL}|{LINK_TARGET})"
-    r"|(?P<time>\b(?:(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?(?:[ \t]*(?i:[ap]m|[ap]\.m)\b)?"
-    r"|(?:0?[1-9]|1[0-2])[ \t]*(?i:[ap]m|[ap]\.m)\b)(?!\w))"
+    r"|(?P<time>\b(?:(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?(?!\d)"
+    rf"(?:[ \t]*{_AM_PM})?|(?:0?[1-9]|1[0-2])[ \t]*{_AM_PM}))"
     r"|(?P<date>\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}(?P<sep>[/.-])\d{1,2}(?P=sep)\d{4}"
     rf"|(?i:(?:{_MONTH_EN})\.?[ \t]+\d{{1,2}}(?:,?[ \t]+\d{{4}})?"
     rf"|\d{{1,2}}[ \t]+(?:{_MONTH_TR}|{_MONTH_EN})(?:[ \t]+\d{{4}})?))\b)"
     r"|(?P<number>(?<!\w)[+−-]?%?\d+(?:[.,]\d+)*%?"
     rf"(?:[ \t]+(?i:{'|'.join(_SCALE_POWER)})\b)?"
-    rf"(?:[ \t]*(?:{'|'.join(_UNITS.values())})\b(?!\s*\?))?)"  # "5 mi?" is a Turkish question
+    rf"(?:[ \t]*(?:{'|'.join(_UNITS.values())})\b)?)"
     r"|(?P<product>Face ID|Touch ID|App Store|Google Play|Apple Pay|Apple Watch)\b"
     r"|(?P<word>\w+(?:['’]\w+)?)"
     r"|(?P<end>[.!?…\n])"
@@ -1254,9 +1258,9 @@ def _fact_key(fact: tuple[str, str]):
         return kind, (hour, minute, second)
     if kind != "number":
         return fact
-    value = value.replace("−", "-")
+    value = value.replace("−", "-").replace("İ", "i")  # "BİN" and "MİLYON" match their lowercase forms
     unit = ""
-    if suffix := re.search(r"[a-zA-Z]+$", value):
+    if suffix := re.search(r"[^\W\d_]+$", value):
         if suffix[0].casefold() not in _SCALE_POWER:
             unit = next(name for name, spelling in _UNITS.items() if re.fullmatch(spelling, suffix[0]))
             value = value[:suffix.start()]
@@ -1272,71 +1276,70 @@ def _fact_key(fact: tuple[str, str]):
     return kind, (value, power, unit)
 
 
-def _number_sentences(text: str) -> dict[tuple, list[tuple]]:
-    """Each sentence as its words with numbers, dates and times blanked, mapped to those facts in reading order."""
-    out, words, facts = {}, [], []
+def _number_sentences(text: str) -> tuple[Counter, dict]:
+    """Count each sentence as its words, with numbers, dates and times blanked, and those facts in reading order."""
+    sentences, shown, words, facts = Counter(), {}, [], []
     for match in _COMPARE_TOKEN.finditer(text + "\n"):
         kind = match.lastgroup
         if kind == "end":
             if facts:
-                out.setdefault(tuple(words), []).append(tuple(facts))
+                sentence = tuple(words), tuple(map(_fact_key, facts))
+                sentences[sentence] += 1
+                shown[sentence] = ", ".join(value for _, value in facts)
             words, facts = [], []
         elif kind in ("number", "date", "time"):
             words.append("#")
             facts.append((kind, match[0]))
-        elif kind != "code":
+        else:
             words.append(match[0].casefold())
-    return out
+    return sentences, shown
 
 
 def _moved_numbers(old: str, new: str):
-    """The same sentence with the old text's numbers in new places: "10 now, 50 later" -> "50 now, 10 later"."""
-    before, after = _number_sentences(old), _number_sentences(new)
-    known = {_fact_key(fact) for rows in before.values() for row in rows for fact in row}
+    """The same sentence with the old numbers in new places: "10 now, 50 later" -> "50 now, 10 later"."""
+    (before, old_shown), (after, new_shown) = _number_sentences(old), _number_sentences(new)
+    lost, found = list((before - after).elements()), list((after - before).elements())
 
-    def finding(severity, a, b):
+    def finding(severity, pairs):
         return {"severity": severity, "kind": "swapped numbers",
-                "value": f"{', '.join(v for _, v in a)} -> {', '.join(v for _, v in b)}"}
+                "value": f"{', '.join(old_shown[a] for a, _ in pairs)} -> {', '.join(new_shown[b] for _, b in pairs)}"}
 
-    def keys(row):
-        return tuple(map(_fact_key, row))
+    def same_numbers(pairs):
+        return Counter(k for (_, keys), _ in pairs for k in keys) == Counter(k for _, (_, keys) in pairs for k in keys)
 
-    exact = []
-    for words, rows in before.items():
-        others = after.get(words, [])
-        if len(rows) != len(others):
-            continue  # A sentence came or went, so its numbers have no fixed place.
-        gone = Counter(map(keys, rows)) - Counter(map(keys, others))
-        came = Counter(map(keys, others)) - Counter(map(keys, rows))
-        lost = [r for r in rows if keys(r) in gone]
-        found = [r for r in others if keys(r) in came]
-        exact += [(a, b) for a, b in zip(lost, found) if set(keys(b)) <= known]
-    # A swap between sentences touches several of them. Report it once.
-    if exact:
-        yield finding("error", [f for a, _ in exact for f in a], [f for _, b in exact for f in b])
+    old_rows, new_rows = {}, {}
+    for rows, sentences in ((old_rows, lost), (new_rows, found)):
+        for sentence in sentences:
+            rows.setdefault(sentence[0], []).append(sentence)
+    # When a sentence came or went, its numbers have no fixed place.
+    pairs = [pair for words, rows in old_rows.items() if len(rows) == len(new_rows.get(words, ()))
+             for pair in zip(rows, new_rows[words])]
+    # Numbers can trade places inside one sentence, or between the sentences that are left.
+    inside = [pair for pair in pairs if same_numbers([pair])]
+    between = [pair for pair in pairs if pair not in inside]
+    swapped = inside + (between if same_numbers(between) else [])
+    if swapped:
+        yield finding("error", swapped)
     # One replaced word can hide a swap. Two changed places mean the clauses moved with their numbers.
-    def one_word_out(words):
-        return ((*words[:i], None, *words[i + 1:]) for i, word in enumerate(words) if word != "#")
-
     similar = {}
-    for words, rows in after.items():
-        if words not in before and len(rows) == 1:
-            for shape in one_word_out(words):
-                similar.setdefault(shape, []).append(rows[0])
-    for words, rows in before.items():
-        if words in after or len(rows) > 1:
+    for sentence in found:
+        if sentence[0] not in old_rows:
+            similar.setdefault((len(sentence[0]), frozenset(Counter(sentence[1]).items())), []).append(sentence)
+    for a in lost:
+        if a[0] in new_rows:
             continue
-        close = [row for shape in one_word_out(words) for row in similar.get(shape, ())]
+        close = [b for b in similar.get((len(a[0]), frozenset(Counter(a[1]).items())), ())
+                 if a[1] != b[1] and sum(x != y for x, y in zip(a[0], b[0])) == 1]
         if len(close) == 1:
-            a, b = rows[0], close[0]
-            if keys(a) != keys(b) and Counter(keys(a)) == Counter(keys(b)):
-                yield finding("warning", a, b)
+            yield finding("warning", [(a, close[0])])
 
 
 def compare(old: str, new: str, lang: str) -> list[dict]:
     """Compare distinct facts, the places of numbers and counts of grammatical cues."""
     if lang == "tr":  # "5 mi" asks a question in Turkish. A no-break space keeps "mi" from being read as miles.
         old, new = (re.sub(r"(?<=\d)[ \t]+(?=mi\b)", "\u00a0", text) for text in (old, new))
+        for time in set(re.findall(r"\b\d{1,2}:\d\d\b", old + "\n" + new)):  # TDK writes 14.30, which is also a decimal
+            old, new = (re.sub(rf"(?<![\d.,]){time.replace(':', '[.]')}(?![.,]?\d)", time, text) for text in (old, new))
     old_parts, old_neg, old_mod = _comparison_parts(old, lang)
     new_parts, new_neg, new_mod = _comparison_parts(new, lang)
     names = {value for parts in (old_parts, new_parts) for kind, value in _facts(parts, set()) if kind == "name"}
@@ -1872,7 +1875,7 @@ def call_tool(name: str, args: dict) -> str:
         return word_table(root=root, config=config, show_trends=args.pop("trends", False), **args)
     shapes, _ = load_shapes(root, config, None)
     if field := args.get("field"):
-        path = Path("<text>", store_path(field, args.get("platform")))
+        path = Path("<text>", store_path(field, args.get("platform"), args["lang"]))
         groups = file_groups(str(path), args["lang"], "store", shapes, args["text"])
     else:
         groups = scan_groups(_paragraphs(args["text"]), args["lang"], args.get("kind"), shapes)
@@ -2068,21 +2071,27 @@ def code_actions(params, documents, settings):
                 offer("Use an ellipsis" if replacement == "…" else "Use one space", span, replacement)
     if suffix in (".md", ".markdown"):
         seen = set()
-        diagnostics = lsp_diagnostics(uri, raw, settings)
-        for diagnostic in diagnostics:
+        rules, _ = load_shapes(root, config, None)
+        kind = file_kind(path)
+
+        def marked(block):  # paragraphs only: a mark for the whole document has no line of its own
+            groups = scan_groups(_paragraphs("".join(block), suffix), config["lang"], kind, rules)
+            return sum(paragraph is not None for paragraph, _ in groups)
+
+        for diagnostic in lsp_diagnostics(uri, raw, settings):
             span = diagnostic["range"]
             line = span["start"]["line"]
             if line in seen or not intersects(span) or diagnostic["message"].startswith(("same rhythm", "-mAktAdIr")):
                 continue
             seen.add(line)
             newline = "\r\n" if "\r\n" in raw else "\n"
-            # The range may start above the marked words. Offer the first line whose comment clears the mark, or nothing.
-            while line < len(lines) and lines[line].strip():
-                ignored = "".join([*lines[:line], IGNORE_LINE + newline, *lines[line:]])
-                if len(lsp_diagnostics(uri, ignored, settings)) < len(diagnostics):
-                    offer("Ignore this line in sasake", lsp_range(line, "", 0, 0), IGNORE_LINE + newline)
+            # The range may start above the marked words. Offer the first line whose comment clears a mark, or nothing.
+            block = list(itertools.takewhile(str.strip, lines[line:line + 50]))  # shortcut: 50 lines, scan by line if paragraphs grow longer
+            before = marked(block)
+            for i in range(len(block)):
+                if marked([*block[:i], IGNORE_LINE + newline, *block[i:]]) < before:
+                    offer("Ignore this line in sasake", lsp_range(line + i, "", 0, 0), IGNORE_LINE + newline)
                     break
-                line += 1
     return actions
 
 

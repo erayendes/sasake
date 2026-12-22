@@ -1,5 +1,5 @@
-"""Findings from the GPT-6.3 Astra review of 1.0.0."""
-import json, os, subprocess, sys, tempfile, unittest
+"""Findings from the model reviews of 1.0.0."""
+import json, os, subprocess, sys, tempfile, time, unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -31,6 +31,31 @@ class Compare(unittest.TestCase):
                 self.assertEqual(kinds(old, new), swap)
         # One other word changed too: likely a swap, but the sentence may be reworded, so only a warning.
         self.assertEqual(kinds("Pay 10 now and 50 later.", "Pay 50 today and 10 later."), [("warning", "swapped numbers")])
+
+    def test_a_swap_next_to_a_similar_sentence(self):
+        self.assertEqual(kinds("From 1 to 2. From 4 to 6.", "From 2 until 1. From 4 to 6."), [("warning", "swapped numbers")])
+        self.assertEqual(kinds("Use `v1` for 10 users. Use `v2` for 50 users.", "Use `v1` for 50 users. Use `v2` for 10 users."),
+                         [("error", "swapped numbers")])
+        self.assertEqual(kinds("Open 9 a.m. to 5 p.m.", "Open 17:00 to 09:00."), [("error", "swapped numbers")])
+
+    def test_a_changed_number_is_not_a_swap(self):
+        self.assertEqual(kinds("Pay 10. Save 20.", "Pay 20. Save 20."), [("warning", "dropped number")])
+        self.assertEqual(kinds("Basic has 5 projects. Pro has 10 projects.", "Basic has 10 projects. Pro has 20 projects."),
+                         [("error", "added number"), ("warning", "dropped number")])
+
+    def test_turkish_capitals_and_times(self):
+        for old, new in [("5 BİN KULLANICI", "5 BİN KULLANICI"), ("5 MİLYON", "5 milyon"), ("Saat 14:30 açılır.", "Saat 14.30 açılır.")]:
+            with self.subTest(old=old):
+                self.assertEqual(kinds(old, new, "tr"), [])
+        self.assertIn(("error", "added number"), kinds("Saat 14:30 açılır.", "Saat 14.40 açılır.", "tr"))
+
+    def test_units_before_a_question_mark_and_in_capitals(self):
+        for old, new in [("Is it 5 km?", "Is it 5 miles?"), ("Does it weigh 10 kg?", "Does it weigh 10 g?")]:
+            with self.subTest(old=old):
+                self.assertIn(("error", "added number"), kinds(old, new))
+        for old, new in [("Max 5 GB.", "Max 5 GB?"), ("Max 5 KG.", "Max 5 kg."), ("Max 5 MB.", "Max 5 mb.")]:
+            with self.subTest(old=old):
+                self.assertEqual(kinds(old, new), [])
 
     def test_numbers_that_did_not_move(self):
         for old, new in [
@@ -67,11 +92,14 @@ class Fix(unittest.TestCase):
         def fix(text):
             return check.call_tool("fix_text", {"text": text})
         for text in ["<code>1...5</code>", "<pre>NAME  COUNT\nmail  3</pre>", '<pre class="x"><code>a  b</code></pre>',
-                     "<kbd>a  b</kbd>", "<pre>a  b\n\nc  d"]:
+                     "<kbd>a  b</kbd>", "<pre>a  b\n\nc  d", "<code><code>x</code> 1...9</code>", "<code>`  a  b</code>",
+                     "<pre>\n    a  b\nc  d\n    </pre>", "<td>\n    <pre>\na  b\n    </pre>\n</td>", '<pre\n  class="x">a  b</pre>']:
             with self.subTest(text=text):
                 self.assertEqual(fix(text), text)
         self.assertEqual(fix("Wait...  <code>1...5</code> then  go."), "Wait…  <code>1...5</code> then go.")
-        self.assertEqual(fix("The `<pre>` tag keeps  spaces."), "The `<pre>` tag keeps spaces.")
+        for before in ("The `<pre>` tag. ", "~~~html\n<pre>\n~~~\n\n", "<!-- <pre> -->\n\n", "    <pre>\n\n", "<code/> ", "<code>`</code> "):
+            with self.subTest(before=before):
+                self.assertEqual(fix(before + "Wait  now..."), before + "Wait now…")
 
 
 class Language(unittest.TestCase):
@@ -91,9 +119,11 @@ class Language(unittest.TestCase):
         self.assertEqual(self.scan(config={"lang": "en-US"}).returncode, 1)
 
     def test_a_language_name_is_a_usage_error(self):
-        result = self.scan("--lang", "english")
-        self.assertEqual(result.returncode, 2)
-        self.assertIn("language code", result.stderr)
+        for lang in ("english", "en-invalid-garbage!!!"):
+            with self.subTest(lang=lang):
+                result = self.scan("--lang", lang)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("language code", result.stderr)
 
     def test_editor_and_mcp(self):
         self.assertTrue(check.lsp_diagnostics("file:///p/README.md", "Utilize this.", {"lang": "en-US"}))
@@ -109,15 +139,16 @@ def mcp(name, **arguments):
 
 class Rules(unittest.TestCase):
     def test_turkish_nouns_are_not_questions(self):
-        for text in ("Alarmı kapat.", "Platformu seçin.", "Formu doldurun.", "Bu yılın platformudur.", "Hangi platformu?"):
+        for text in ("Alarmı kapat.", "Platformu seçin.", "Formu doldurun.", "Bu yılın platformudur.", "Hangi platformu?", "Hangi platformu seçtiniz?"):
             with self.subTest(text=text):
                 self.assertNotIn("question particle attached", found(text, "tr", "ui"))
-        for text in ("Yarın gelirmi?", "Kaydetmek istermisiniz?"):
+        for text in ("Yarın gelirmi?", "Yarın gelirmi acaba?", "Kaydetmek istermisiniz?"):
             with self.subTest(text=text):
                 self.assertIn("question particle attached", found(text, "tr", "ui"))
 
     def test_plain_ui_labels(self):
-        for text in ("Period", "Check the blue button labeled Save.", "Two items in red are out of stock."):
+        for text in ("Period", "Check the blue button labeled Save.", "Two items in red are out of stock.",
+                     "Group by: Period", "Choose from 3 items in red or blue."):
             with self.subTest(text=text):
                 self.assertEqual(found(text, "en", "ui"), [])
         self.assertIn("tidy closer", found("It just works. Period.", "en", "ui"))
@@ -128,10 +159,14 @@ class Rules(unittest.TestCase):
     def test_store_fields(self):
         self.assertIn("wasted keyword", found("app,notes", "en", "store", "keywords"))
         self.assertEqual(found("Fast, free, offline", "en", "store", "description"), [])
-        for text in ("Step #1: Pick a photo.", "Fixes issue #1.", "Adım #1: Fotoğraf seçin."):
+        for text in ("Step #1: Pick a photo.", "Fixes issue #1.", "Adım #1: Fotoğraf seçin.", "Rule #1: back up your photos.",
+                     "Player #1 starts the round.", "Question #1 of 10", "#1: Pick a photo.", "# 1 week before launch"):
             with self.subTest(text=text):
                 self.assertNotIn("store ranking claim", found(text, "en", "store", "description"))
-        self.assertIn("store ranking claim", found("The #1 planner", "en", "store", "description"))
+        for text in ("The #1 planner", "#1 in productivity", "We're #1!", "Rated #1 by teams", "Türkiye'nin #1 uygulaması", "Plan more. #1 planner.", "We reached #1 in Germany."):
+            with self.subTest(text=text):
+                self.assertIn("store ranking claim", found(text, "en", "store", "description"))
+        self.assertIn("wasted keyword", found("ÜCRETSİZ,not", "tr", "store", "keywords"))
 
     def test_long_sentence_is_strong_from_one_and_a_half_times_the_limit(self):
         levels = [dict(check.find("a, b, c, " + "word " * (n - 3), "en")).get(check.LONG_SENTENCE) for n in (20, 21, 29, 30)]
@@ -157,24 +192,50 @@ class Glossary(unittest.TestCase):
                 self.assertIn('forbids "use"', self.terms("en,forbidden\n" + rows)[1])
 
     def test_an_id_column_is_not_indonesian(self):
-        for text in ("term,lang,id\nuse,en,42", "term,id,avoid\nuse,42,"):
+        for text in ("term,lang,id\nuse,en,42", "term,id,avoid\nuse,42,", "ID,term,avoid\n1,use,", "no,term,avoid\n1,use,"):
             with self.subTest(text=text):
                 self.assertEqual([row[0] for row in self.terms(text)[0]], ["use"])
 
 
 class Editor(unittest.TestCase):
+    def ignored(self, uri, text):
+        """The lines where the ignore quick fix is offered for the first mark."""
+        span = check.lsp_diagnostics(uri, text)[0]["range"]
+        actions = check.code_actions({"textDocument": {"uri": uri}, "range": span}, {uri: text}, {})
+        return [a["edit"]["changes"][uri][0]["range"]["start"]["line"] for a in actions if a["title"].startswith("Ignore")]
+
     def test_ignore_goes_above_the_flagged_line(self):
         uri = "file:///project/README.md"
         for text, line in [("My files sync.\nUtilize this game-changer.", 1), ("Utilize this game-changer.", 0)]:
-            span = check.lsp_diagnostics(uri, text)[0]["range"]
-            actions = check.code_actions({"textDocument": {"uri": uri}, "range": span}, {uri: text}, {})
-            edits = [a["edit"]["changes"][uri][0] for a in actions if a["title"].startswith("Ignore")]
-            self.assertEqual([e["range"]["start"]["line"] for e in edits], [line])
+            self.assertEqual(self.ignored(uri, text), [line])
+        # A document-wide rhythm mark goes away with any ignored line. It must not decide the place.
+        text = "We save files.\nUtilize this game-changer.\nThey store books.\nYou read them.\nCats eat fish.\nBirds fly home."
+        self.assertEqual(self.ignored(uri, text), [1])
+        start = time.monotonic()
+        self.ignored(uri, "\n".join(["Plain words go here now."] * 300 + ["Utilize this game-changer."]))
+        self.assertLess(time.monotonic() - start, 2)
         # One ignore line cannot clear marks on two lines, so no fix is offered.
-        text = "Utilize this.\nIt is a game-changer."
-        span = check.lsp_diagnostics(uri, text)[0]["range"]
-        actions = check.code_actions({"textDocument": {"uri": uri}, "range": span}, {uri: text}, {})
-        self.assertEqual([a for a in actions if a["title"].startswith("Ignore")], [])
+        self.assertEqual(self.ignored(uri, "Utilize this.\nIt is a game-changer."), [])
+
+
+class Speed(unittest.TestCase):
+    """Each case took many times longer when the work grew with the square of the length."""
+
+    def test_long_input(self):
+        def seconds(call):
+            start = time.monotonic()
+            call()
+            return time.monotonic() - start
+        words = "word " * 2000
+        for name, call in {
+            "many code spans": lambda: list(check.mechanical_edits("<code>a  b</code> go  now.\n" * 8000)),
+            "open tags": lambda: list(check.mechanical_edits("<code x " * 30000)),
+            "backtick runs": lambda: list(check.mechanical_edits(" ".join("`" * (i + 1) for i in range(700)))),
+            "same sentence": lambda: check.compare("Pay 10 now. " * 2000, "Pay 11 now. " * 2000, "en"),
+            "long sentence": lambda: check.compare(f"1 start {words}2", f"2 end {words}1", "en"),
+        }.items():
+            with self.subTest(name=name):
+                self.assertLess(seconds(call), 2)
 
 
 class StoreText(unittest.TestCase):
@@ -184,6 +245,7 @@ class StoreText(unittest.TestCase):
         self.assertIn("over limit: keywords 102/100", mcp("scan_text", text="ç" * 51, lang="tr", kind="store", field="keywords"))
         self.assertIn("over limit: release_notes 501/500",
                       mcp("scan_text", text="x" * 501, lang="en", kind="store", field="release_notes", platform="google"))
+        self.assertIn("repeated keyword: ısı", mcp("scan_text", text="ISI,ısı", lang="tr", field="keywords"))
         self.assertIn("over limit: title 31/30", mcp("scan_text", text="x" * 31, lang="en", kind="store", field="title"))
         self.assertIn('"findings": []', mcp("scan_text", text="x" * 4001, lang="en", kind="store"))
         self.assertIn("-32602", mcp("scan_text", text="x", lang="en", field="headline"))

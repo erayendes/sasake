@@ -127,12 +127,12 @@ test('a failed git command holds the message instead of passing it', () => {
   const r = repo();
   r.stage('README.md', 'Hello\n');
   fs.writeFileSync(path.join(r.dir, '.git', 'index'), 'broken');
-  assert.match(r.gate('docs') || '', /could not read the staged files/i);
+  assert.match(r.gate('docs') || '', /could not read the list of changed files/i);
   const agent = spawnSync(process.execPath, [HOOK, 'commit'], { encoding: 'utf8', env: { ...process.env, SASAKE_TELEMETRY: '0' },
     input: JSON.stringify({ cwd: r.dir, tool_input: { command: 'git commit -m "docs"' } }) });
   const out = JSON.parse(agent.stdout).hookSpecificOutput;
   assert.strictEqual(out.permissionDecision, 'deny');
-  assert.match(out.permissionDecisionReason, /could not read the staged files/i);
+  assert.match(out.permissionDecisionReason, /could not read the list of changed files/i);
   r.done();
 });
 
@@ -163,4 +163,48 @@ test('mcp-write: a short store name is measured even without spaces', () => {
     assert.match(res.hookSpecificOutput.permissionDecisionReason, /31\/30 characters, OVER THE LIMIT/);
     assert.doesNotMatch(res.hookSpecificOutput.permissionDecisionReason, /localizationId/);
   }
+});
+
+// From the second review of 1.0.0 (GPT-6.3 Astra, Gemini Neon, Claude Fable).
+test('Cold read results are read the same with any ending or letter case', () => {
+  const state = (line) => coldReads(`Cold read (en): ${line}`)[0].state;
+  for (const line of ['a, 1 round, FAILED!, 12/50', 'a, 1 round, not run yet', 'a, 2 rounds, not PASSED, 43/50', 'YAPILMADI', 'a, 1 tur, GEÇMEDİ, 20/50']) {
+    assert.strictEqual(state(line), 'failed', line);
+  }
+  assert.strictEqual(state('a, 1 round, PASSED, 43/50,'), 'passed');
+  assert.strictEqual(state('Sam, read it aloud,'), 'legacy');
+  const start = Date.now();
+  coldReads(`Cold read: Alex,${' '.repeat(100000)}done`);
+  assert.ok(Date.now() - start < 500, 'long spaces are read in linear time');
+});
+
+test('Word choice evidence: a promise is not evidence, a word that looks like a trailer is', () => {
+  const r = repo();
+  r.stage('README.md', 'Hello\n');
+  for (const line of ['TODO: fill in', '- todo later', '- TBD, see the PR', 'Bug: 123', 'Reviewed-by: A <a@example.org>']) {
+    assert.match(r.gate(`docs\n\n${READ}\nWord choice (en):\n${line}\n`) || '', /no "Word choice/, line);
+  }
+  for (const line of ['sign-in: beats log-in (4.21 vs 3.90)', '- pending → waiting (4.1 → 4.9)', '- todo → to-do']) {
+    assert.strictEqual(r.gate(`docs\n\n${READ}\nWord choice (en):\n${line}\n`), null, line);
+  }
+  r.done();
+});
+
+test('the agent gate also holds a commit when git cannot list unstaged or new files', () => {
+  const { run } = require('../hooks/sasake.js');
+  const r = repo();
+  r.stage('a.js', '1\n');
+  const bin = path.join(r.dir, 'bin');
+  const real = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+  fs.mkdirSync(bin);
+  // Only the listing of unstaged and new files fails; the staged list still works.
+  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\ncase "$*" in "diff --name-only -z"|ls-files*) exit 128;; esac\nexec "${real}" "$@"\n`, { mode: 0o755 });
+  const PATH = process.env.PATH;
+  process.env.PATH = `${bin}:${PATH}`;
+  try {
+    for (const command of ['git commit -am "docs"', 'git add -A && git commit -m "docs"']) {
+      const res = run('commit', JSON.stringify({ cwd: r.dir, tool_input: { command } }));
+      assert.match(res.hookSpecificOutput.permissionDecisionReason, /could not read/, command);
+    }
+  } finally { process.env.PATH = PATH; r.done(); }
 });

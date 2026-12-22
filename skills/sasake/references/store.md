@@ -55,7 +55,7 @@ The scan finds the field from the file name, then checks each file against the l
 
 The `store` pack adds four marks:
 
-- `store ranking claim`, in every field: "#1", "best app", "top-rated app", "number one app", "en çok indirilen uygulama", "1 numaralı uygulama". Each form must name the app, so "the most downloaded songs" in a description stays unmarked.
+- `store ranking claim`, in every field: "#1", "best app", "top-rated app", "number one app", "en çok indirilen uygulama", "1 numaralı uygulama". The other forms are marked only if they name the app, so "the most downloaded songs" in a description stays unmarked. So do numbered items such as "Step #1".
 - `price in name or subtitle`, only in the name, subtitle and title files: "free", "ücretsiz", "bedava", an amount with a currency, or a percent discount ("50% off", "%50 indirim"). "100% offline" stays unmarked.
 - `welcome opener`: a paragraph that starts with "Welcome to", "Welcome!", "Hoş geldiniz" or "[Name]'ya hoş geldiniz". "Welcome screens load faster" and "hoş geldiniz hediyesi" stay unmarked.
 - `wasted keyword`, only in the keywords file: a comma-separated list that holds "app", "free", "uygulama", "ücretsiz" or "bedava" as a term of its own. "gluten free" and any sentence with a period stay unmarked.

@@ -55,7 +55,7 @@ _SENSORY = (
     rf"|\b(?:fields?|items?|entries|boxes)\s+(?:marked|shown|highlighted|outlined)\s+in\s+{_COLORS_EN}\b"
     # Bare "in red" may describe the product itself, so it needs an instruction around it.
     rf"|\b(?:fix|correct|check|complete|fill\s+(?:in|out)|review|edit|update|enter|select|choose)\b[^.!?]{{0,60}}"
-    rf"\b(?:fields?|items?|entries|boxes)\s+in\s+{_COLORS_EN}\b"
+    rf"\b(?:fields?|items?|entries|boxes)\s+in\s+{_COLORS_EN}\b(?!\s+(?:or|and)\b)"
     rf"|\b(?:fields?|items?|entries|boxes)\s+in\s+{_COLORS_EN}\s+(?:are|is)\s+(?:required|invalid|missing|mandatory)\b"
     rf"|\b(?:{_COLORS_TR}|aşağıdaki|yukarıdaki|alttaki|üstteki|sağdaki|soldaki)\s+(?:renkli\s+)?"
     r"(?:düğme|buton|bağlantı|simge|alan|kutu)\w*\s+(?:\w+\s+)?"
