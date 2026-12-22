@@ -249,3 +249,28 @@ test('the agent gate sees the files of --amend and of a commit with paths', () =
   assert.strictEqual(held("cat > t.txt <<'EOF'\ngit commit -am \"docs\"\nEOF"), false, 'a command inside a file is only text');
   r.done();
 });
+
+test('the git hook sees the files of --amend, and a quick second commit is not an amend', () => {
+  const r = repo();
+  const script = path.join(__dirname, '..', 'hooks', 'sasake.js');
+  fs.writeFileSync(path.join(r.dir, '.git', 'hooks', 'commit-msg'), `#!/bin/sh\nexec "${process.execPath}" "${script}" commit-msg "$1"\n`, { mode: 0o755 });
+  const env = { ...process.env, SASAKE_TELEMETRY: '0', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
+  const commit = (args, extra) => spawnSync('git', ['-c', 'core.hooksPath=.git/hooks', 'commit', '-q', ...args], { cwd: r.dir, encoding: 'utf8', env: { ...env, ...extra } });
+  const ok = `docs\n\n${WORD}\n${READ}`;
+  r.stage('README.md', 'Hello\n');
+  assert.strictEqual(commit(['-m', ok]).status, 0);
+  for (const args of [['--amend', '-m', 'docs'], ['--amend', '--reset-author', '-m', 'docs']]) {
+    const res = commit(args);
+    assert.notStrictEqual(res.status, 0, args.join(' '));
+    assert.match(res.stderr, /README\.md/);
+  }
+  assert.strictEqual(commit(['--amend', '-m', ok]).status, 0);
+  // Same author date as HEAD, as when two commits land in one second.
+  const date = spawnSync('git', ['log', '-1', '--format=%ad', '--date=raw'], { cwd: r.dir, encoding: 'utf8' }).stdout.trim();
+  r.stage('a.js', '1\n');
+  assert.strictEqual(commit(['-m', 'explain --amend'], { GIT_AUTHOR_DATE: '@1700000000 +0000' }).status, 0);
+  r.g('reset', '-q', '--soft', 'HEAD~1');
+  assert.strictEqual(commit(['-m', 'code'], { GIT_AUTHOR_DATE: `@${date}` }).status, 0);
+  assert.strictEqual(commit(['--amend', '-m', 'code 2']).status, 0, 'HEAD holds only code');
+  r.done();
+});

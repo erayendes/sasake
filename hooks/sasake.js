@@ -458,6 +458,7 @@ function gitFiles(cwd, args) {
   try { return gitOut(cwd, args, 8000).split('\0').filter(Boolean); } catch { return null; }
 }
 const stagedFiles = (cwd) => gitFiles(cwd, ['diff', '--cached', '--name-only', '-z']);
+const headFiles = (cwd) => gitFiles(cwd, ['show', '--format=', '--name-only', '-z', 'HEAD']); // what --amend commits again
 const STAGED_ERROR = 'sasake: could not read the list of changed files, so this commit was not checked. Run `git status` in the repository, fix the error it shows, then commit again.';
 
 // Paths from git are relative to the repository root, whatever folder the command runs in.
@@ -754,7 +755,7 @@ function onCommit(input) {
     const lists = [stagedFiles(commitCwd)];
     if (hasAllFlag || addCmds.length) lists.push(gitFiles(commitCwd, ['diff', '--name-only', '-z']), ...addCmds.map(addUntrackedFiles));
     else if (paths.length) lists.push(gitFiles(commitCwd, ['diff', '--name-only', '-z', '--', ...paths]));
-    if (amend) lists.push(gitFiles(commitCwd, ['show', '--format=', '--name-only', '-z', 'HEAD']));
+    if (amend) lists.push(headFiles(commitCwd));
     // Outside a repository git refuses the commit itself.
     if (lists.includes(null) && git(commitCwd, ['rev-parse', '--git-dir'])) {
       return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: STAGED_ERROR } };
@@ -783,6 +784,23 @@ function onCommit(input) {
   return skipMessage;
 }
 
+// git does not tell a commit-msg hook about --amend. Two signs do: the command line of the git process above
+// the hook, and the author date, which --amend keeps. A new commit in the same second has the same date, and a
+// message can mention --amend, so both must agree. Where `ps` cannot answer (Windows), the date decides.
+function isAmend(cwd) {
+  const sameDate = (process.env.GIT_AUTHOR_DATE || '').replace(/^@/, '') === git(cwd, ['log', '-1', '--format=%ad', '--date=raw']).trim();
+  let command = null;
+  try {
+    const list = execFileSync('ps', ['-A', '-ww', '-o', 'pid=,ppid=,args='], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024, timeout: 5000 });
+    const above = new Map([...list.matchAll(/^\s*(\d+)\s+(\d+)\s+(.*)$/gm)].map((m) => [m[1], m]));
+    for (let p = above.get(String(process.ppid)); p && !command; p = p[2] !== p[1] && above.get(p[2])) {
+      if (/^(?:\S*\/)?git\s(?:.*\s)?commit(?:\s|$)/.test(p[3])) command = p[3];
+    }
+  } catch { /* the date decides */ }
+  if (!command) return Boolean(process.env.GIT_AUTHOR_DATE) && sameDate;
+  return /\s--amend(?:\s|$)/.test(command) && (sameDate || /\s--(?:reset-author|date)\b/.test(command));
+}
+
 // git commit-msg hook: the same gate for any agent or person. Returns the refusal text, or null.
 function commitMsg(msgFile, cwd = process.cwd()) {
   const msg = fs.readFileSync(msgFile, 'utf8').replace(/^#.*$/gm, '');
@@ -796,8 +814,10 @@ function commitMsg(msgFile, cwd = process.cwd()) {
     }
     return null;
   }
-  const files = stagedFiles(cwd);
-  if (!files) return STAGED_ERROR;
+  const lists = [stagedFiles(cwd)];
+  if (isAmend(cwd)) lists.push(headFiles(cwd));
+  if (lists.includes(null)) return STAGED_ERROR;
+  const files = lists.flat();
   const { hits, skipped } = classify(files, repoRoot(cwd));
   if (!hits.length) {
     if (skipped.length) process.stderr.write(`${skipNote(skipped)}\n`); // passes, but says so
