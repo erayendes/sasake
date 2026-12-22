@@ -259,13 +259,16 @@ test('the git hook sees the files of --amend, and a quick second commit is not a
   const commit = (args, extra) => spawnSync('git', ['-c', 'core.hooksPath=.git/hooks', 'commit', '-q', ...args], { cwd: r.dir, encoding: 'utf8', env: { ...env, ...extra } });
   const ok = `docs\n\n${WORD}\n${READ}`;
   r.stage('README.md', 'Hello\n');
-  assert.strictEqual(commit(['-m', ok]).status, 0);
-  for (const args of [['--amend', '-m', 'docs'], ['--amend', '--reset-author', '-m', 'docs']]) {
+  assert.strictEqual(commit(['-m', ok], { GIT_AUTHOR_DATE: '@1600000000 +0000' }).status, 0);
+  // Windows has only the author date to go by, and --reset-author changes it.
+  const windows = process.platform === 'win32';
+  for (const args of [['--amend', '-m', 'docs'], ...(windows ? [] : [['--amend', '--reset-author', '-m', 'docs']])]) {
     const res = commit(args);
     assert.notStrictEqual(res.status, 0, args.join(' '));
     assert.match(res.stderr, /README\.md/);
   }
   assert.strictEqual(commit(['--amend', '-m', ok]).status, 0);
+  if (windows) return r.done(); // the next test covers the date alone
   // Same author date as HEAD, as when two commits land in one second.
   const date = spawnSync('git', ['log', '-1', '--format=%ad', '--date=raw'], { cwd: r.dir, encoding: 'utf8' }).stdout.trim();
   r.stage('a.js', '1\n');
@@ -273,6 +276,30 @@ test('the git hook sees the files of --amend, and a quick second commit is not a
   r.g('reset', '-q', '--soft', 'HEAD~1');
   assert.strictEqual(commit(['-m', 'code'], { GIT_AUTHOR_DATE: `@${date}` }).status, 0);
   assert.strictEqual(commit(['--amend', '-m', 'code 2']).status, 0, 'HEAD holds only code');
+  r.done();
+});
+
+test('without ps, the author date tells an amend from a second commit in the same second', () => {
+  const r = repo();
+  const script = path.join(__dirname, '..', 'hooks', 'sasake.js');
+  fs.writeFileSync(path.join(r.dir, '.git', 'hooks', 'commit-msg'), `#!/bin/sh\nexec "${process.execPath}" "${script}" commit-msg "$1"\n`, { mode: 0o755 });
+  const bin = path.join(r.dir, 'bin');
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'ps'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  const env = { ...process.env, SASAKE_TELEMETRY: '0' };
+  const key = Object.keys(env).find((k) => k.toUpperCase() === 'PATH');
+  env[key] = bin + path.delimiter + env[key];
+  const commit = (args, date) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false',
+    '-c', 'core.hooksPath=.git/hooks', 'commit', '-q', ...args], { cwd: r.dir, encoding: 'utf8', env: { ...env, ...(date && { GIT_AUTHOR_DATE: date }) } });
+  const now = `@${Math.floor(Date.now() / 1000)} +0000`;
+  r.stage('README.md', 'Hello\n');
+  assert.strictEqual(commit(['-m', `docs\n\n${WORD}\n${READ}`], now).status, 0);
+  r.stage('a.js', '1\n');
+  const second = commit(['-m', 'code'], now);
+  assert.strictEqual(second.status, 0, second.stderr);
+  r.stage('README.md', 'Hi\n');
+  assert.strictEqual(commit(['-m', `docs\n\n${WORD}\n${READ}`], '@1600000000 +0000').status, 0);
+  assert.notStrictEqual(commit(['--amend', '-m', 'docs']).status, 0);
   r.done();
 });
 

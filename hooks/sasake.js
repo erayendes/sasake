@@ -876,7 +876,8 @@ function onCommit(input) {
 
 // git does not tell a commit-msg hook about --amend. Two signs do: the command line of the git process above
 // the hook, and the author date, which --amend keeps. A new commit in the same second has the same date, and a
-// message can mention --amend, so both must agree. Where `ps` cannot answer (Windows), the date decides.
+// message can mention --amend, so both must agree. Where `ps` cannot answer (Windows), the date decides, and a date
+// from the last few seconds counts as a new commit: holding a good commit is worse, and the server check sees the rest.
 function isAmend(cwd) {
   const sameDate = (process.env.GIT_AUTHOR_DATE || '').replace(/^@/, '') === git(cwd, ['log', '-1', '--format=%ad', '--date=raw']).trim();
   let command = null;
@@ -887,7 +888,10 @@ function isAmend(cwd) {
       if (/^(?:\S*\/)?git\s(?:.*\s)?commit(?:\s|$)/.test(p[3])) command = p[3];
     }
   } catch { /* the date decides */ }
-  if (!command) return Boolean(process.env.GIT_AUTHOR_DATE) && sameDate;
+  if (!command) {
+    const date = /^@?(\d+)/.exec(process.env.GIT_AUTHOR_DATE || '');
+    return Boolean(date) && sameDate && Date.now() / 1000 - date[1] > 10;
+  }
   return /\s--amend(?:\s|$)/.test(command) && (sameDate || /\s--(?:reset-author|date)\b/.test(command));
 }
 
