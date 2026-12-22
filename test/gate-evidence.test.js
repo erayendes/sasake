@@ -121,3 +121,46 @@ test('mcp-write: a {field, value} call (App Store Connect MCP) is measured again
   const why = out.hookSpecificOutput.permissionDecisionReason;
   assert.match(why, /whatsNew \(App Store What's New\): 4001\/4000 characters, OVER THE LIMIT/);
 });
+
+// From the GPT-6.3 Astra review of 1.0.0.
+test('a failed git command holds the message instead of passing it', () => {
+  const r = repo();
+  r.stage('README.md', 'Hello\n');
+  fs.writeFileSync(path.join(r.dir, '.git', 'index'), 'broken');
+  assert.match(r.gate('docs') || '', /could not read the staged files/i);
+  const agent = spawnSync(process.execPath, [HOOK, 'commit'], { encoding: 'utf8', env: { ...process.env, SASAKE_TELEMETRY: '0' },
+    input: JSON.stringify({ cwd: r.dir, tool_input: { command: 'git commit -m "docs"' } }) });
+  const out = JSON.parse(agent.stdout).hookSpecificOutput;
+  assert.strictEqual(out.permissionDecision, 'deny');
+  assert.match(out.permissionDecisionReason, /could not read the staged files/i);
+  r.done();
+});
+
+test('PASSED needs a score, and a placeholder in any field fails', () => {
+  for (const line of ['fresh, 1 round, PASSED, TBD', 'fresh, 1 round, pending', 'fresh, 1 round, PASSED', 'fresh, 1 round, PASSED, -']) {
+    assert.strictEqual(failedReads(`x\n\n${WORD}\nCold read (en): ${line}`).length, 1, line);
+  }
+  assert.strictEqual(failedReads('x\n\nCold read (en): codex, 1 round, later rewritten').length, 0);
+});
+
+test('a git trailer or a placeholder is not word choice evidence', () => {
+  const r = repo();
+  r.stage('README.md', 'Hello\n');
+  for (const block of ['Word choice (en):\nSigned-off-by: A <a@example.org>', 'Word choice (en):\nChange-Id: I1', 'Word choice (en):\nFixes: #12',
+    'Word choice (en): pending', 'Word choice (en):\n- TBD']) {
+    assert.match(r.gate(`docs\n\n${READ}\n${block}\n`) || '', /no "Word choice/, block);
+  }
+  assert.strictEqual(r.gate(`docs\n\n${READ}\nWord choice (en):\n- later → afterwards (5.6 → 4.6)\n`), null);
+  assert.strictEqual(r.gate(`docs\n\nWord choice: use\n${READ}`), null);
+  r.done();
+});
+
+test('mcp-write: a short store name is measured even without spaces', () => {
+  const { run } = require('../hooks/sasake.js');
+  for (const field of ['name', 'subtitle']) {
+    const res = run('mcp-write', JSON.stringify({ tool_name: 'mcp__asc__update_app_store_version_localization',
+      tool_input: { localizationId: 'abc-123', field, value: 'x'.repeat(31) } }));
+    assert.match(res.hookSpecificOutput.permissionDecisionReason, /31\/30 characters, OVER THE LIMIT/);
+    assert.doesNotMatch(res.hookSpecificOutput.permissionDecisionReason, /localizationId/);
+  }
+});

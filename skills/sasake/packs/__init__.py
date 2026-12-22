@@ -37,8 +37,8 @@ class Rules:
         for name, pack in self.scoped.items():
             if pack.LANG in languages and kind in pack.KINDS:
                 scoped = pack.SHAPES
-                if name == "store" and field_name not in ("name", "subtitle", "title"):
-                    scoped = [rule for rule in scoped if rule[1] != pack.PRICE]
+                if name == "store":
+                    scoped = [rule for rule in scoped if field_name in pack.FIELDS.get(rule[1], (field_name,))]
                 shapes.extend(scoped)
                 phrases.extend(pack.PHRASES)
         return shapes, phrases

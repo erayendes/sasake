@@ -50,9 +50,13 @@ _COLORS_EN = r"(?:red|green|blue|yellow|orange|gr[ae]y)"
 _COLORS_TR = r"(?:kırmızı|yeşil|mavi|sarı|turuncu|gri)"
 _SENSORY = (
     rf"\b(?:tap|click|press|select|choose|use|fix|correct|check)\s+(?:on\s+)?(?:the\s+)?"
-    rf"(?:{_COLORS_EN}\s+(?:button|link|icon|field|box)s?"
+    rf"(?:{_COLORS_EN}\s+(?:button|link|icon|field|box)s?(?!\s+(?:labell?ed|named|called|marked)\b)"
     r"|(?:button|link|icon|arrow)s?\s+(?:below|above|on\s+the\s+(?:left|right)|at\s+the\s+(?:top|bottom)))\b"
-    rf"|\b(?:fields?|items?|entries|boxes)\s+(?:(?:marked|shown|highlighted|outlined)\s+)?in\s+{_COLORS_EN}\b"
+    rf"|\b(?:fields?|items?|entries|boxes)\s+(?:marked|shown|highlighted|outlined)\s+in\s+{_COLORS_EN}\b"
+    # Bare "in red" may describe the product itself, so it needs an instruction around it.
+    rf"|\b(?:fix|correct|check|complete|fill\s+(?:in|out)|review|edit|update|enter|select|choose)\b[^.!?]{{0,60}}"
+    rf"\b(?:fields?|items?|entries|boxes)\s+in\s+{_COLORS_EN}\b"
+    rf"|\b(?:fields?|items?|entries|boxes)\s+in\s+{_COLORS_EN}\s+(?:are|is)\s+(?:required|invalid|missing|mandatory)\b"
     rf"|\b(?:{_COLORS_TR}|aşağıdaki|yukarıdaki|alttaki|üstteki|sağdaki|soldaki)\s+(?:renkli\s+)?"
     r"(?:düğme|buton|bağlantı|simge|alan|kutu)\w*\s+(?:\w+\s+)?"
     r"(?:dokunun|tıklayın|basın|seçin|düzeltin|doldurun|kontrol\s+edin)"
@@ -94,7 +98,8 @@ EXAMPLES = {
     "color or position only": {
         "hit": ["Fix the fields in red.", "Tap the green button to start.", "Click the button below to continue.",
                 "Kırmızı alanları düzeltin.", "Aşağıdaki düğmeye dokunun.", "Kırmızıyla işaretli alanları doldurun."],
-        "miss": ["The red icon means sync failed.", "Tap Save below the list.", "Fix the email address and the phone number.",
+        "miss": ["The red icon means sync failed.", "Check the blue button labeled Save.",
+                 "Two items in red are out of stock.", "Tap Save below the list.", "Fix the email address and the phone number.",
                  "Kırmızı simge eşitlemenin durduğunu gösterir.", "Kaydet düğmesine dokunun."],
     },
     "all caps": {"hit": ["OPEN THE FILE NOW"], "miss": ["OPEN FILE", "Open the file now"]},

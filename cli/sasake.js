@@ -134,7 +134,7 @@ function help() {
   npx sasake check-msg [FILE]
                           check a commit message (FILE, or stdin) against the staged files before committing
   npx sasake git-hook     add the commit gate to this repo as a git commit-msg hook (any agent)
-  npx sasake mcp          serve the four text and word tools over stdio (requires uv)
+  npx sasake mcp          serve the five text and word tools over stdio (requires uv)
   npx sasake lsp          send editor diagnostics over stdio (requires uv)
   npx sasake where        where the skill is installed
   npx sasake uninstall    remove the skill everywhere

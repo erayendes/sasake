@@ -103,7 +103,7 @@ The scan reads the rows above from packs: the English rows from [packs/en.py](..
 
 ## Check
 
-1. `check.py --lang <code> --scan <file>...` marks what a script can see: most English and Turkish shapes above, stock phrases with a shorter form, dashes, a short question answered in the same text, a sentence over 20 words with more than two commas, and two whole-file signs (same sentence length, too many -mektedir endings). A Cap shape counts only when a second mark is in the same paragraph. It only warns.
+1. `check.py --lang <code> --scan <file>...` marks what a script can see: most English and Turkish shapes above, stock phrases with a shorter form, dashes, a short question answered in the same text, a sentence over 20 words with more than two commas (a Cap up to 29 words, a Ban from 30), and two whole-file signs (sentences that are all about the same length, too many -mektedir endings). A Cap shape counts only when a second mark is in the same paragraph. The script only warns.
 2. Read every marked sentence. Rewrite it, or keep it if it is right; a mark is not a verdict.
 3. Read the whole text out loud. Mark every place it sounds like an ad, a press release or a translation, and rewrite it.
 4. Read the last sentence of each block for a tidy closer, and run the swap test on the title and the first sentence.

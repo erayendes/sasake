@@ -6,8 +6,10 @@ DEFAULT = True
 DESCRIPTION = ("Flag ranking claims in store listings, prices or discounts in titles and subtitles, "
                "a listing that opens with a welcome, and keyword lists that spend room on app or free.")
 
-# packs.Rules.for_text keeps this label only for the name, subtitle and title fields.
+# packs.Rules.for_text keeps each of these labels only for the fields it names.
 PRICE = "price in name or subtitle"
+WASTED = "wasted keyword"
+FIELDS = {PRICE: ("name", "subtitle", "title"), WASTED: ("keywords",)}
 _CURRENCY = r"(?:[$€£₺]|\b(?:USD|EUR|GBP|TRY|TL)\b)"
 _AMOUNT = r"\d+(?:[.,]\d{1,2})?"
 # "50% off" or "%50 indirim" is a sale; "100% offline" is not, hence the word boundary after "off".
@@ -15,8 +17,11 @@ _DISCOUNT = r"\d+(?:[.,]\d+)?\s?%\s?(?:off|indirim)\b|%\s?\d+(?:[.,]\d+)?\s?indi
 
 # A rank or a download count the listing cannot prove. Each form must name the app, so that
 # "the most downloaded songs" or "top tips" in a description stay unmarked.
+_NOT_RANK = "".join(rf"(?<!\b{word} )" for word in (  # "Step #1" and "issue #1" are numbers, not ranks
+    "step", "issue", "level", "day", "tip", "part", "lesson", "chapter", "round", "bug", "ticket",
+    "adım", "bölüm", "gün", "ders", "seviye", "ipucu"))
 _RANKING = (
-    r"(?<!\w)#\s*1\b|\b(?:best app|en iyi uygulama)\b"
+    _NOT_RANK + r"(?<!\w)#\s*1\b|\b(?:best app|en iyi uygulama)\b"
     r"|\b(?:top[- ]rated|most[- ]downloaded|number[- ]one)\s+(?:\w+\s+)?apps?\b"
     r"|\ben\s+çok\s+indirilen\s+(?:\w+\s+)?uygulama|\b(?:bir|1)\s+numaralı\s+(?:\w+\s+)?uygulama"
 )
@@ -35,27 +40,22 @@ _WASTED = {"app", "apps", "free", "uygulama", "uygulamalar", "ücretsiz", "bedav
 
 
 def _wasted_keyword(text: str) -> bool:
-    """A comma list of short search terms (a keywords field) that holds app or free as a term."""
-    items = [item.strip() for item in text.split(",")]
-    if len(items) < 3 or re.search(r"[.!?:;]", text) or not all(items):
-        return False
-    if any(len(item.split()) > 3 for item in items):
-        return False
-    return any(item.casefold() in _WASTED for item in items)
+    """App or free as a term of its own in the keywords field."""
+    return not re.search(r"[.!?:;]", text) and any(item.strip().casefold() in _WASTED for item in text.split(","))
 
 
 SHAPES = [
     (_RANKING, "store ranking claim", "ban"),
     (rf"\b(?:free|ücretsiz|bedava)\b|{_CURRENCY}\s*{_AMOUNT}|{_AMOUNT}\s*{_CURRENCY}|{_DISCOUNT}", PRICE, "ban"),
     (_WELCOME, "welcome opener", "ban"),
-    (_wasted_keyword, "wasted keyword", "ban"),
+    (_wasted_keyword, WASTED, "ban"),
 ]
 PHRASES = []
 EXAMPLES = {
     "store ranking claim": {
         "hit": ["#1 planner", "Best app for notes", "The top-rated budget app", "Number one notes app",
                 "En çok indirilen not uygulaması", "Türkiye'nin 1 numaralı bütçe uygulaması"],
-        "miss": ["Issue #12", "Plan a trip", "See the most downloaded songs of the week", "Top tips for packing",
+        "miss": ["Issue #12", "Step #1: Pick a photo.", "Plan a trip", "See the most downloaded songs of the week", "Top tips for packing",
                  "En çok dinlenen şarkılar", "Rated by 2,000 runners"],
     },
     PRICE: {
@@ -71,8 +71,8 @@ EXAMPLES = {
                  "Welcome screens now load faster.", "We welcome ideas at hello@example.com.",
                  "Yeni üyelere hoş geldiniz hediyesi veriyoruz.", "Haftanızı beş dakikada planlayın."],
     },
-    "wasted keyword": {
-        "hit": ["receipt,scanner,app,expense", "fiş,tarayıcı,ücretsiz,gider", "budget, Free, savings, bills",
+    WASTED: {
+        "hit": ["app,notes", "receipt,scanner,app,expense", "fiş,tarayıcı,ücretsiz,gider", "budget, Free, savings, bills",
                 "not,günlük,uygulama,ajanda"],
         "miss": ["receipt,scanner,expense,tax", "Free, fast and private.", "gluten free,recipe,meal plan",
                  "Aylık bütçe, kolayca", "Scan receipts, track bills and export to CSV."],

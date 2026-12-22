@@ -58,6 +58,29 @@ From `evals/run_models.py` on the `test` cases only. Each model rewrote every ca
 - **Meaning warnings:** dropped names or numbers, changed negation or modal verbs, from `check.py --compare`.
 - **Readability change:** rewrite score minus input score; Flesch Reading Ease for English, Ateşman for Turkish (higher is easier).
 
+### 2026-12-22, sasake 1.0.0 after the source review, claude-sonnet-5-5 (sonnet), gpt-6.3-astra
+
+| Model | Skill | Lang | Texts | Failed | Marks per text | Meaning errors | Meaning warnings | Readability change |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| input | n/a | en | 10 | 0 | 1.90 | 0 | 0 | 0.0 |
+| input | n/a | tr | 10 | 0 | 2.30 | 0 | 0 | 0.0 |
+| claude:sonnet | with | en | 10 | 0 | 0.20 | 0 | 6 | -0.9 |
+| claude:sonnet | with | tr | 10 | 0 | 0.10 | 0 | 6 | +8.9 |
+| claude:sonnet | without | en | 10 | 0 | 0.30 | 2 | 6 | -9.8 |
+| claude:sonnet | without | tr | 10 | 0 | 0.00 | 0 | 6 | +1.7 |
+| codex:gpt-6.3-astra | with | en | 10 | 0 | 0.10 | 0 | 6 | -7.8 |
+| codex:gpt-6.3-astra | with | tr | 10 | 0 | 0.00 | 1 | 8 | +8.8 |
+| codex:gpt-6.3-astra | without | en | 10 | 0 | 0.10 | 0 | 5 | -4.4 |
+| codex:gpt-6.3-astra | without | tr | 10 | 0 | 0.00 | 0 | 8 | +6.1 |
+
+What it shows: both models remove almost every flag even without the skill, so the flags say little about what the skill adds. In Turkish, both models wrote text that was easier to read with the skill (Sonnet +8.9 against +1.7, Astra +8.8 against +6.1). In English, there is no clear gain. Sonnet's gap (-0.9 against -9.8) comes mostly from one bad answer, described below; without that case it is -1.7 against -3.2. Astra's text scored lower with the skill (-7.8 against -4.4).
+
+Both Sonnet errors come from one answer: without the skill, Sonnet answered an English case (en-024) in Turkish. The account's own settings may have caused that. The English readability formula scored that answer -69. The Astra error is a synonym swap: tr-028 has "senkronizasyon" on its keep list, and the rewrite says "eşitleme". Ten cases per language is a small sample, and each model ran each case once.
+
+The models did not run the word check here, so this run says nothing about word choice.
+
+Commands: `evals/run_models.py --models claude:sonnet --claude-config-dir ~/.claude-work` and `--models codex:gpt-6.3-astra --codex-home ~/.codex-work`, each run once per language (80 calls, none failed).
+
 ### 2026-12-21, sasake 1.0.0, claude-sonnet-5-5 (sonnet)
 
 | Model | Skill | Lang | Texts | Failed | Marks per text | Meaning errors | Meaning warnings | Readability change |

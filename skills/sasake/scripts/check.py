@@ -624,8 +624,21 @@ EDIT_TOKEN = re.compile(
 )
 
 
+# HTML that shows its text as typed. An unclosed element runs to the end. A backtick span that only names a tag is not one.
+HTML_CODE = re.compile(rf"{CODE_SPAN}|(?P<html><(?P<tag>pre|code|kbd|samp|script|style|textarea)\b[^>]*>.*?(?:</(?P=tag)\s*>|\Z))",
+                       re.S | re.I)
+
+
 def mechanical_edits(text: str):
-    """Yield offsets in decoded text. Backtick runs must match, even across lines."""
+    """Yield offsets in decoded text, outside HTML code."""
+    code = [m.span() for m in HTML_CODE.finditer(text) if m["html"]]
+    for edit in _markdown_edits(text):
+        if not any(i < edit[1] and edit[0] < j for i, j in code):
+            yield edit
+
+
+def _markdown_edits(text: str):
+    """Backtick runs must match, even across lines."""
     inline = None
     quotes = EDIT_QUOTE.finditer(text)
     quote = next(quotes, None)
@@ -735,7 +748,7 @@ def find(text: str, lang: str, shapes: packs.Rules | dict = DEFAULT_RULES, kind:
         # A long list sentence is a weak sign on its own; at one and a half times the limit it is a strong one.
         lengths = [len(s.split()) for s in re.split(r"(?<=[.!?])\s+", text) if s.count(",") > 2]
         if any(n > profile["max_words"] for n in lengths):
-            found.append((LONG_SENTENCE, "ban" if any(n > profile["max_words"] * 1.5 for n in lengths) else "cap"))
+            found.append((LONG_SENTENCE, "ban" if any(n >= profile["max_words"] * 1.5 for n in lengths) else "cap"))
     return found
 
 
@@ -816,6 +829,8 @@ def glossary_rows(path: Path):
             reader = csv.DictReader(stream, delimiter=";" if header.count(";") > header.count(",") else ",")
             fields = reader.fieldnames or []
             locales = [key for key in fields if re.fullmatch(r"[a-zA-Z]{2}(?:[-_][a-zA-Z0-9]{2,8})*", key)]
+            if "term" in fields and ("lang" in fields or locales == ["id"]):
+                locales = []  # One term per row. Here "id" is a row number, not Indonesian.
             if not locales and "term" not in fields:
                 raise ValueError(f"{path}: missing term or language columns")
             for row in reader:
@@ -865,6 +880,14 @@ def load_glossary(path: Path, lang: str) -> list[tuple[str, set[str], bool, bool
     except (ET.ParseError, csv.Error) as error:
         raise ValueError(f"{path}: {error}") from error
     return terms
+
+
+def base_lang(lang: str) -> str:
+    """"en-US", "EN" and "en" use the same rules and word data."""
+    base = re.split("[-_]", lang.strip().lower())[0]
+    if not re.fullmatch(r"[a-z]{2,3}", base):
+        raise ValueError(f"expected a language code such as en, tr or pt-BR, not {lang!r}")
+    return base
 
 
 def matches_glob(path: str, pattern: str) -> bool:
@@ -946,6 +969,16 @@ def test_rules(root: Path, config: dict, rules_file: str | None, target: str) ->
 def github_escape(value: str, *, prop: bool = False) -> str:
     value = value.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
     return value.replace(":", "%3A").replace(",", "%2C") if prop else value
+
+
+def store_path(field: str, platform: str | None) -> str:
+    """The fastlane file for a field, so text without a file gets the same checks."""
+    platform = platform or ("apple" if field in STORE_LIMITS["apple"] else "google")
+    if field not in STORE_LIMITS[platform]:
+        raise ValueError(f"{platform} has no {field} field")
+    if platform == "apple":
+        return f"metadata/-/{field}.txt"
+    return "android/-/changelogs/0.txt" if field == "release_notes" else f"android/-/{field}.txt"
 
 
 def store_groups(path: Path, raw: str, lang: str):
@@ -1100,16 +1133,20 @@ _MONTH_EN = (r"Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Ju
 _MONTH_TR = r"Ocak|Şubat|Mart|Nisan|Mayıs|Haziran|Temmuz|Ağustos|Eylül|Ekim|Kasım|Aralık"
 _SCALE_POWER = {"bin": 3, "thousand": 3, "milyon": 6, "million": 6, "milyar": 9, "billion": 9,
                 "trilyon": 12, "trillion": 12}
+_UNITS = {"KB": "KB", "MB": "MB", "GB": "GB", "TB": "TB", "kg": "kg|kilograms?|kilogram", "g": "g|grams?", "mg": "mg|milligrams?|miligram",
+          "km": "km|kilomet(?:er|re)s?", "m": "m|met(?:er|re)s?", "cm": "cm|centimet(?:er|re)s?|santimetre", "mm": "mm|millimet(?:er|re)s?|milimetre",
+          "mi": "mi|mil(?:es?)?", "l": "[lL]|lit(?:er|re)s?", "ml": "m[lL]|millilit(?:er|re)s?|mililitre"}
 _COMPARE_TOKEN = re.compile(
     rf"(?P<code>(?ms:^[ \t]*(?P<fence>~{{3,}}(?!~)|\x60{{3,}}(?!\x60))[^\n]*\n.*?^[ \t]*(?P=fence)[ \t]*$)|{CODE_SPAN})"
     rf"|(?P<URL>{URL}|{LINK_TARGET})"
-    r"|(?P<time>\b(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?\b)"
+    r"|(?P<time>\b(?:(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?(?:[ \t]*(?i:[ap]m|[ap]\.m)\b)?"
+    r"|(?:0?[1-9]|1[0-2])[ \t]*(?i:[ap]m|[ap]\.m)\b)(?!\w))"
     r"|(?P<date>\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}(?P<sep>[/.-])\d{1,2}(?P=sep)\d{4}"
     rf"|(?i:(?:{_MONTH_EN})\.?[ \t]+\d{{1,2}}(?:,?[ \t]+\d{{4}})?"
     rf"|\d{{1,2}}[ \t]+(?:{_MONTH_TR}|{_MONTH_EN})(?:[ \t]+\d{{4}})?))\b)"
     r"|(?P<number>(?<!\w)[+−-]?%?\d+(?:[.,]\d+)*%?"
     rf"(?:[ \t]+(?i:{'|'.join(_SCALE_POWER)})\b)?"
-    r"(?:[ \t]*(?:[KMGT]B|km|kilomet(?:er|re)s?|mil(?:es?)?)\b)?)"
+    rf"(?:[ \t]*(?:{'|'.join(_UNITS.values())})\b(?!\s*\?))?)"  # "5 mi?" is a Turkish question
     r"|(?P<product>Face ID|Touch ID|App Store|Google Play|Apple Pay|Apple Watch)\b"
     r"|(?P<word>\w+(?:['’]\w+)?)"
     r"|(?P<end>[.!?…\n])"
@@ -1198,61 +1235,113 @@ def _facts(parts: list[tuple[str, str]], names: set[str]):
         yield kind, value
 
 
-def _number_order(text: str) -> dict[tuple, list[str]]:
-    """Each sentence as its words with numbers blanked, mapped to the numbers in reading order."""
-    out, words, numbers = {}, [], []
+def _fact_key(fact: tuple[str, str]):
+    """One spelling for equal dates, times and numbers."""
+    kind, value = fact
+    if kind == "date":
+        normalized = value.casefold().replace(",", "").replace("/", "-")
+        if re.fullmatch(r"\d{1,2}\.\d{1,2}\.\d{4}", normalized):
+            normalized = normalized.replace(".", "-")
+        # Normalize month-first and day-first spellings of the same date.
+        parts = normalized.split()
+        if len(parts) >= 2 and parts[0][0].isalpha():
+            parts[0], parts[1] = parts[1], parts[0].rstrip(".")
+        return kind, " ".join(parts)
+    if kind == "time":
+        hour, minute, second = ([int(n) for n in re.findall(r"\d+", value)] + [0, 0])[:3]
+        if half := re.search(r"[ap]", value, re.I):
+            hour = hour % 12 + 12 * (half[0].lower() == "p") if hour <= 12 else hour
+        return kind, (hour, minute, second)
+    if kind != "number":
+        return fact
+    value = value.replace("−", "-")
+    unit = ""
+    if suffix := re.search(r"[a-zA-Z]+$", value):
+        if suffix[0].casefold() not in _SCALE_POWER:
+            unit = next(name for name, spelling in _UNITS.items() if re.fullmatch(spelling, suffix[0]))
+            value = value[:suffix.start()]
+    value, *scale = value.split()
+    # Treat consistent groups of three as thousands before normalizing decimals.
+    grouped = re.fullmatch(r"[+-]?%?[1-9]\d{0,2}([.,])\d{3}(?:\1\d{3})*(?:(?!\1)[.,]\d+)?%?", value)
+    if grouped:
+        value = value.replace(grouped[1], "")
+    value = value.replace(",", ".")
+    power = _SCALE_POWER.get(scale[0].casefold(), 0) if scale else 0
+    if re.fullmatch(r"[+-]?\d+(?:\.\d+)?", value):
+        return kind, (Decimal(f"{value}e{power}"), unit)
+    return kind, (value, power, unit)
+
+
+def _number_sentences(text: str) -> dict[tuple, list[tuple]]:
+    """Each sentence as its words with numbers, dates and times blanked, mapped to those facts in reading order."""
+    out, words, facts = {}, [], []
     for match in _COMPARE_TOKEN.finditer(text + "\n"):
         kind = match.lastgroup
         if kind == "end":
-            if len(numbers) > 1:
-                out[tuple(words)] = numbers
-            words, numbers = [], []
-        elif kind == "number":
+            if facts:
+                out.setdefault(tuple(words), []).append(tuple(facts))
+            words, facts = [], []
+        elif kind in ("number", "date", "time"):
             words.append("#")
-            numbers.append(match[0])
+            facts.append((kind, match[0]))
         elif kind != "code":
             words.append(match[0].casefold())
     return out
 
 
+def _moved_numbers(old: str, new: str):
+    """The same sentence with the old text's numbers in new places: "10 now, 50 later" -> "50 now, 10 later"."""
+    before, after = _number_sentences(old), _number_sentences(new)
+    known = {_fact_key(fact) for rows in before.values() for row in rows for fact in row}
+
+    def finding(severity, a, b):
+        return {"severity": severity, "kind": "swapped numbers",
+                "value": f"{', '.join(v for _, v in a)} -> {', '.join(v for _, v in b)}"}
+
+    def keys(row):
+        return tuple(map(_fact_key, row))
+
+    exact = []
+    for words, rows in before.items():
+        others = after.get(words, [])
+        if len(rows) != len(others):
+            continue  # A sentence came or went, so its numbers have no fixed place.
+        gone = Counter(map(keys, rows)) - Counter(map(keys, others))
+        came = Counter(map(keys, others)) - Counter(map(keys, rows))
+        lost = [r for r in rows if keys(r) in gone]
+        found = [r for r in others if keys(r) in came]
+        exact += [(a, b) for a, b in zip(lost, found) if set(keys(b)) <= known]
+    # A swap between sentences touches several of them. Report it once.
+    if exact:
+        yield finding("error", [f for a, _ in exact for f in a], [f for _, b in exact for f in b])
+    # One replaced word can hide a swap. Two changed places mean the clauses moved with their numbers.
+    def one_word_out(words):
+        return ((*words[:i], None, *words[i + 1:]) for i, word in enumerate(words) if word != "#")
+
+    similar = {}
+    for words, rows in after.items():
+        if words not in before and len(rows) == 1:
+            for shape in one_word_out(words):
+                similar.setdefault(shape, []).append(rows[0])
+    for words, rows in before.items():
+        if words in after or len(rows) > 1:
+            continue
+        close = [row for shape in one_word_out(words) for row in similar.get(shape, ())]
+        if len(close) == 1:
+            a, b = rows[0], close[0]
+            if keys(a) != keys(b) and Counter(keys(a)) == Counter(keys(b)):
+                yield finding("warning", a, b)
+
+
 def compare(old: str, new: str, lang: str) -> list[dict]:
-    """Compare distinct facts and counts of grammatical cues, independent of order."""
+    """Compare distinct facts, the places of numbers and counts of grammatical cues."""
+    if lang == "tr":  # "5 mi" asks a question in Turkish. A no-break space keeps "mi" from being read as miles.
+        old, new = (re.sub(r"(?<=\d)[ \t]+(?=mi\b)", "\u00a0", text) for text in (old, new))
     old_parts, old_neg, old_mod = _comparison_parts(old, lang)
     new_parts, new_neg, new_mod = _comparison_parts(new, lang)
     names = {value for parts in (old_parts, new_parts) for kind, value in _facts(parts, set()) if kind == "name"}
-    def key(fact):
-        kind, value = fact
-        if kind == "date":
-            normalized = value.casefold().replace(",", "").replace("/", "-")
-            if re.fullmatch(r"\d{1,2}\.\d{1,2}\.\d{4}", normalized):
-                normalized = normalized.replace(".", "-")
-            # Normalize month-first and day-first spellings of the same date.
-            parts = normalized.split()
-            if len(parts) >= 2 and parts[0][0].isalpha():
-                parts[0], parts[1] = parts[1], parts[0].rstrip(".")
-            return kind, " ".join(parts)
-        if kind != "number":
-            return fact
-        value = value.replace("−", "-")
-        unit = ""
-        if suffix := re.search(r"[a-zA-Z]+$", value):
-            word = suffix[0]
-            if word.casefold() not in _SCALE_POWER:
-                unit = "km" if word.startswith("kilomet") else "mi" if word.startswith("mil") else word
-                value = value[:suffix.start()]
-        value, *scale = value.split()
-        # Treat consistent groups of three as thousands before normalizing decimals.
-        grouped = re.fullmatch(r"[+-]?%?[1-9]\d{0,2}([.,])\d{3}(?:\1\d{3})*(?:(?!\1)[.,]\d+)?%?", value)
-        if grouped:
-            value = value.replace(grouped[1], "")
-        value = value.replace(",", ".")
-        power = _SCALE_POWER.get(scale[0].casefold(), 0) if scale else 0
-        if re.fullmatch(r"[+-]?\d+(?:\.\d+)?", value):
-            return kind, (Decimal(f"{value}e{power}"), unit)
-        return kind, (value, power, unit)
-
-    before = {key(f): f for f in _facts(old_parts, names)}
-    after = {key(f): f for f in _facts(new_parts, names)}
+    before = {_fact_key(f): f for f in _facts(old_parts, names)}
+    after = {_fact_key(f): f for f in _facts(new_parts, names)}
     findings = []
     for k, (kind, value) in after.items():
         if k not in before:
@@ -1260,13 +1349,7 @@ def compare(old: str, new: str, lang: str) -> list[dict]:
     for k, (kind, value) in before.items():
         if k not in after:
             findings.append({"severity": "warning", "kind": f"dropped {kind}", "value": value})
-    # Same sentence, same numbers, new order: "10 TL, then 50 TL" -> "50 TL, then 10 TL".
-    after_order = _number_order(new)
-    for words, numbers in _number_order(old).items():
-        moved = after_order.get(words)
-        if moved and moved != numbers and sorted(moved) == sorted(numbers):
-            findings.append({"severity": "error", "kind": "swapped numbers",
-                             "value": f"{', '.join(numbers)} -> {', '.join(moved)}"})
+    findings.extend(_moved_numbers(old, new))
     difference = sum(old_neg.values()) - sum(new_neg.values())
     if difference:
         lost = difference > 0
@@ -1637,11 +1720,10 @@ def word_table(sets: list[str], lang: str, root: Path, config: dict, *, store: s
                 lines.append("  Google Trends refused the request or returned no usable data. Try again later.")
         words = {glossary_key(word, lang) for word in group}
         winner = glossary_key(win, lang)
-        for preferred, avoid, forbidden, sensitive in glossary:
+        for preferred, avoid, forbidden, sensitive in sorted(glossary, key=lambda term: not term[2]):  # a forbidden winner first
             if forbidden:
                 if (preferred == win if sensitive else glossary_key(preferred, lang) == winner):
                     lines.append(f'! glossary: this project forbids "{preferred}" ({Path(config["glossary"]).name})')
-                    break
                 continue
             if (preferred in group if sensitive else glossary_key(preferred, lang) in words) or winner in avoid:
                 name = Path(config["glossary"]).name
@@ -1675,6 +1757,13 @@ _PATTERN_ALIASES = {
 }
 
 
+_STORE_LABELS = {
+    "over limit:": "The store field is longer than its limit. Cut it to the second number. references/store.md lists every limit.",
+    "repeated keyword:": "The keywords field has this keyword twice. Delete one and use the room for a new word.",
+    "keyword already in name or subtitle:": "The App Store already searches the name and subtitle. Use the room for a new word.",
+}
+
+
 def explain_pattern(label: str) -> str:
     path = Path(__file__).resolve().parents[1] / "references" / "sentences.md"
     rows = {}
@@ -1694,6 +1783,9 @@ def explain_pattern(label: str) -> str:
     if key == LONG_SENTENCE:
         return (f"{LONG_SENTENCE}\nA sentence over the text kind's word limit (20 words for most kinds) with three or more "
                 "commas. Split it, or turn the list into bullet points.")
+    for prefix, fix in _STORE_LABELS.items():
+        if key.startswith(prefix):
+            return f"{label.strip()}\n{fix}"
     if key == "stock phrase" or key.startswith("stock phrase:"):
         return f"{label.strip()}\nCheck whether a shorter expression keeps the same meaning."
     for pack_name, pack in packs.BUILTINS.items():
@@ -1716,6 +1808,8 @@ def explain_pattern(label: str) -> str:
 MCP_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
 _STRING = {"type": "string"}
 _CODE = {"type": "string", "pattern": "^[a-zA-Z]{2}$"}
+_LANG = {"type": "string", "pattern": "^[a-zA-Z]{2,3}(?:[-_][a-zA-Z0-9]{2,8})*$"}
+_FIELDS = sorted({field for limits in STORE_LIMITS.values() for field in limits})
 
 
 def tool_spec(name: str, description: str, properties: dict, required: list[str]) -> dict:
@@ -1726,15 +1820,18 @@ def tool_spec(name: str, description: str, properties: dict, required: list[str]
 
 MCP_TOOLS = [
     tool_spec("check_words", "Compare word sets such as use|utilize. Set offline to use only wordfreq and local files.",
-              {"lang": _CODE, "sets": {"type": "array", "items": _STRING, "minItems": 1},
+              {"lang": _LANG, "sets": {"type": "array", "items": _STRING, "minItems": 1},
                "store": _CODE, "play": _CODE, "region": _CODE, "trends": {"type": "boolean"},
                "offline": {"type": "boolean"}}, ["lang", "sets"]),
     tool_spec("fix_text", "Return text with the same safe spacing and ellipsis edits as --fix. No file writes.",
               {"text": _STRING}, ["text"]),
-    tool_spec("scan_text", "Flag sentence patterns and stock phrases. Return JSON findings.",
-              {"text": _STRING, "lang": _CODE, "kind": {"type": "string", "enum": KINDS}}, ["text", "lang"]),
+    tool_spec("scan_text", "Flag sentence patterns and stock phrases. Return JSON findings. "
+              "For App Store or Google Play text, set field to check its length limit too.",
+              {"text": _STRING, "lang": _LANG, "kind": {"type": "string", "enum": KINDS},
+               "field": {"type": "string", "enum": _FIELDS},
+               "platform": {"type": "string", "enum": list(STORE_LIMITS)}}, ["text", "lang"]),
     tool_spec("compare_texts", "Check a rewrite for changed facts, negation and modality. Return JSON findings.",
-              {"old": _STRING, "new": _STRING, "lang": _CODE}, ["old", "new", "lang"]),
+              {"old": _STRING, "new": _STRING, "lang": _LANG}, ["old", "new", "lang"]),
     tool_spec("explain_pattern", "Look up a sentence pattern and its suggested fix.",
               {"label": {"type": "string", "minLength": 1}}, ["label"]),
 ]
@@ -1767,14 +1864,18 @@ def call_tool(name: str, args: dict) -> str:
         return apply_edits(args["text"], source_edits(args["text"]) or [])
     if name == "explain_pattern":
         return explain_pattern(args["label"])
-    args = {**args, "lang": args["lang"].lower()}
+    args = {**args, "lang": base_lang(args["lang"])}
     if name == "compare_texts":
         return findings_json(compare(**args))
     root, config = project_config([])
     if name == "check_words":
         return word_table(root=root, config=config, show_trends=args.pop("trends", False), **args)
     shapes, _ = load_shapes(root, config, None)
-    groups = scan_groups(_paragraphs(args["text"]), args["lang"], args.get("kind"), shapes)
+    if field := args.get("field"):
+        path = Path("<text>", store_path(field, args.get("platform")))
+        groups = file_groups(str(path), args["lang"], "store", shapes, args["text"])
+    else:
+        groups = scan_groups(_paragraphs(args["text"]), args["lang"], args.get("kind"), shapes)
     return findings_json([f for paragraph, labels in groups for f in scan_findings("<text>", paragraph, labels)])
 
 
@@ -1855,6 +1956,7 @@ def lsp_project(uri: str, settings: dict | None):
         raise ValueError("expected a language and a list of skip patterns")
     if not all(isinstance(pattern, str) for pattern in config.get("skip", [])):
         raise ValueError("expected strings in skip")
+    config["lang"] = base_lang(config.get("lang", "en"))
     return path, root, config
 
 
@@ -1906,7 +2008,7 @@ def lsp_diagnostics(uri: str, text: str, settings: dict | None = None) -> list[d
         return []
     rules, _ = load_shapes(root, config, None)
     kind = file_kind(path)
-    groups = file_groups(path, config.get("lang", "en"), kind, rules, text)
+    groups = file_groups(path, config["lang"], kind, rules, text)
     if kind == "store" and path.endswith(".txt"):
         # Field limits, keyword checks and sentence rules can mark the same paragraph.
         by_line = {}
@@ -1921,7 +2023,7 @@ def lsp_diagnostics(uri: str, text: str, settings: dict | None = None) -> list[d
     diagnostics = []
     for paragraph, labels in groups:
         diagnostics.append({
-            "range": diagnostic_range(lines, paragraph, labels, rules, config.get("lang", "en"), kind),
+            "range": diagnostic_range(lines, paragraph, labels, rules, config["lang"], kind),
             "severity": 2 if "ban" in labels.values() else 3,
             "source": "sasake",
             "message": "; ".join(labels),
@@ -1966,14 +2068,21 @@ def code_actions(params, documents, settings):
                 offer("Use an ellipsis" if replacement == "…" else "Use one space", span, replacement)
     if suffix in (".md", ".markdown"):
         seen = set()
-        for diagnostic in lsp_diagnostics(uri, raw, settings):
+        diagnostics = lsp_diagnostics(uri, raw, settings)
+        for diagnostic in diagnostics:
             span = diagnostic["range"]
             line = span["start"]["line"]
             if line in seen or not intersects(span) or diagnostic["message"].startswith(("same rhythm", "-mAktAdIr")):
                 continue
             seen.add(line)
             newline = "\r\n" if "\r\n" in raw else "\n"
-            offer("Ignore this line in sasake", lsp_range(line, "", 0, 0), IGNORE_LINE + newline)
+            # The range may start above the marked words. Offer the first line whose comment clears the mark, or nothing.
+            while line < len(lines) and lines[line].strip():
+                ignored = "".join([*lines[:line], IGNORE_LINE + newline, *lines[line:]])
+                if len(lsp_diagnostics(uri, ignored, settings)) < len(diagnostics):
+                    offer("Ignore this line in sasake", lsp_range(line, "", 0, 0), IGNORE_LINE + newline)
+                    break
+                line += 1
     return actions
 
 
@@ -2150,6 +2259,7 @@ def main() -> int | None:
             a.lang = config.get("lang", "en" if a.compare or a.readability or a.suggest else None)
         if not a.lang:
             p.error("provide --lang or set lang in .sasake.json")
+        a.lang = base_lang(a.lang)
         if a.suggest:
             if a.lang != "en" or a.sets or a.kind or a.strict or a.fix or a.rules or a.format != "text":
                 p.error("use --suggest WORD [WORD ...] with --lang en")

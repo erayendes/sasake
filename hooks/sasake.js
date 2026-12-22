@@ -195,14 +195,17 @@ const PASS_SCORE = 35;
 const upper = (s) => String(s || '').normalize('NFC').replace(/İ/g, 'I').replace(/ı/g, 'i').toUpperCase();
 const WORD_LINE_RE = /^\s*(?:WORD CHOICE|KELIME SEÇIMI|KELIME SECIMI)(?:\s*\([^):\n]*\))?\s*:/;
 const READ_LINE_RE = /^[ \t]*(?:COLD READ|SOĞUK OKUMA|SOGUK OKUMA)(?:\s*\([^):\n]*\))?\s*:\s*\S/;
-// A Word choice header counts only with content: text after its colon, or a non-empty line under it.
+const EMPTY_FIELD = /^(?:[-–—.…?\s]*|pending|todo|tbd|skipped|missing|not (?:yet )?(?:run|done)|n\/a|beklemede|yapılmadı|yapılacak)$/i;
+const TRAILER = /^\s*(?:[A-Za-z]+(?:-[A-Za-z]+)+|Refs|Fixes|Closes):\s/; // "Signed-off-by: ...", "Change-Id: ..."
+// A Word choice header counts only with content: text after its colon, or a line of evidence under it.
 function hasWordNote(msg) {
   const lines = String(msg || '').split(/\r?\n/);
   const heads = lines.map((l, i) => (WORD_LINE_RE.test(upper(l)) ? i : -1)).filter((i) => i >= 0);
   const filled = (i) => {
-    if (lines[i].slice(lines[i].indexOf(':') + 1).trim()) return true;
+    const inline = lines[i].slice(lines[i].indexOf(':') + 1).trim();
+    if (inline) return !EMPTY_FIELD.test(inline);
     const next = lines[i + 1] || '';
-    return next.trim() !== '' && !WORD_LINE_RE.test(upper(next)) && !READ_LINE_RE.test(upper(next));
+    return !EMPTY_FIELD.test(next.replace(/^\s*[-*]\s+/, '').trim()) && !TRAILER.test(next) && !WORD_LINE_RE.test(upper(next)) && !READ_LINE_RE.test(upper(next));
   };
   return heads.length > 0 && heads.every(filled);
 }
@@ -232,12 +235,13 @@ function coldReads(msg) {
     const score = (rest.match(/(?:^|[\s,(])(\d{1,3})\s*\/\s*50\b/) || [])[1];
     const read = { line, lang, state: 'legacy', score: score === undefined ? null : Number(score), why: null };
     if (/^(none|yok)\b/i.test(rest)) read.state = 'none';
-    else if (PLACEHOLDER.test(rest)) { read.state = 'failed'; read.why = 'it is a placeholder, not a result'; }
+    else if (PLACEHOLDER.test(rest) || rest.split(',').some((f) => EMPTY_FIELD.test(f.replace(/[\s"'`.;]+$/, '').trim()))) { read.state = 'failed'; read.why = 'it is a placeholder, not a result'; }
     else if (read.score !== null && (read.score < 1 || read.score > 50)) { read.state = 'failed'; read.why = `${read.score}/50 is not a score out of 50`; }
     else if (fields.some(isFailedField)) { read.state = 'failed'; read.why = 'it says FAILED'; }
     else if (fields.some(isPassedField)) {
       read.state = 'passed';
-      if (read.score !== null && read.score < PASS_SCORE) { read.state = 'failed'; read.why = `it says PASSED, but ${read.score}/50 is under ${PASS_SCORE}/50`; }
+      if (read.score === null) { read.state = 'failed'; read.why = 'it says PASSED but has no score'; }
+      else if (read.score < PASS_SCORE) { read.state = 'failed'; read.why = `it says PASSED, but ${read.score}/50 is under ${PASS_SCORE}/50`; }
     }
     reads.push(read);
   }
@@ -379,7 +383,7 @@ function textFields(value, key = '', out = [], depth = 0) {
   if (typeof value === 'string') {
     const text = value.trim();
     const snake = key.replace(/([a-z])([A-Z])/g, '$1_$2');
-    if (text && !NOT_TEXT.test(snake) && !(text.length <= 40 && /^[\w.:/-]+$/.test(text) && !/\s/.test(text))) out.push({ key, text });
+    if (text && !NOT_TEXT.test(snake) && (fieldFor(key, '') || !(text.length <= 40 && /^[\w.:/-]+$/.test(text) && !/\s/.test(text)))) out.push({ key, text });
   } else if (Array.isArray(value)) {
     value.forEach((v) => textFields(v, key, out, depth + 1));
   } else if (value && typeof value === 'object') {
@@ -443,6 +447,12 @@ function git(cwd, args) {
     return '';
   }
 }
+
+// null when git fails: an unreadable index must not look like an empty one.
+function stagedFiles(cwd) {
+  try { return gitOut(cwd, ['diff', '--cached', '--name-only', '-z']).split('\0').filter(Boolean); } catch { return null; }
+}
+const STAGED_ERROR = 'sasake: could not read the staged files, so this commit was not checked. Run `git status` in the repository, fix the error it shows, then commit again.';
 
 // Paths from git are relative to the repository root, whatever folder the command runs in.
 function repoRoot(cwd) {
@@ -728,7 +738,12 @@ function onCommit(input) {
     if (!kind) continue;
     const commitCwd = cc.cmdCwd;
     const root = repoRoot(commitCwd);
-    const files = git(commitCwd, ['diff', '--cached', '--name-only', '-z']).split('\0').filter(Boolean);
+    const staged = stagedFiles(commitCwd);
+    const files = staged || [];
+    // Outside a repository git refuses the commit itself.
+    if (!staged && git(commitCwd, ['rev-parse', '--git-dir'])) {
+      return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: STAGED_ERROR } };
+    }
     if (hasAllFlag || addCmds.length) {
       files.push(...git(commitCwd, ['diff', '--name-only', '-z']).split('\0').filter(Boolean));
       for (const ac of addCmds) files.push(...addUntrackedFiles(ac));
@@ -767,7 +782,9 @@ function commitMsg(msgFile, cwd = process.cwd()) {
     }
     return null;
   }
-  const { hits, skipped } = classify(git(cwd, ['diff', '--cached', '--name-only', '-z']).split('\0'), repoRoot(cwd));
+  const files = stagedFiles(cwd);
+  if (!files) return STAGED_ERROR;
+  const { hits, skipped } = classify(files, repoRoot(cwd));
   if (!hits.length) {
     if (skipped.length) process.stderr.write(`${skipNote(skipped)}\n`); // passes, but says so
     return null;

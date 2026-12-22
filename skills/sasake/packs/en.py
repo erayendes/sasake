@@ -48,8 +48,8 @@ SHAPES = [
     (_START + r"(?:let\s+that\s+sink\s+in|read\s+that\s+again"
               r"|that['’]s\s+(?:the\s+(?:real\s+win|power\s+of|magic\s+of|beauty\s+of)|why\s+(?:this|that|it)\s+matters)"
               r"|here['’]s\s+why\s+that\s+matters|and\s+that['’]s\s+okay"
-              r"|(?:full\s+stop|(?-i:Period))[.!]*$"
               r"|because\s+your\s+(?:time|privacy|data|work|focus)\s+matters[!.]*$)"
+     r"|[.!?:]\s+(?:full\s+stop|(?-i:Period))[.!]*$"  # alone, "Period" is a date range label
      r"|(?:^|[.!?:,]\s+)and\s+(?:so\s+)?much\s+more[!.]*$"
      r"|" + _START + r"[A-Z][a-z]+,\s+redefined[.!]*$", "tidy closer", "ban"),
     # Indirect copula substitutes for "is" and "has".
@@ -257,9 +257,11 @@ EXAMPLES = {
             "Sync stays free. Let that sink in.",
             "The export finishes in two seconds. That's the real win.",
             "Works on Mac and iPad, and much more!",
-            "Search, redefined."
+            "Search, redefined.",
+            "It just works. Period."
         ],
         "miss": [
+            "Period",
             "The trial period lasts 14 days.",
             "This change matters because it cuts memory use in half.",
             "You get much more control over folder names."

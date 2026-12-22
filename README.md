@@ -89,7 +89,7 @@ Before writing, the agent also reviews examples of words and sentences in [Turki
 
 Lists only catch what someone has seen before. So the last step is a **cold read**. A second agent that hasn't seen the draft, ideally from a different model family, reads only the final text as a user would. It flags every line a native speaker wouldn't write that way and suggests a natural rewrite for each. The reader marks each problem as critical, major or minor and scores the text out of 50. If a critical problem remains or the score is below 35, run another round, up to three rounds in total. Add the result to the commit message on one line, such as `Cold read (en): codex, 2 rounds, PASSED, 41/50`. The commit gate blocks the commit if that line says FAILED. The prompt and rules are in [references/cold-read.md](skills/sasake/references/cold-read.md).
 
-A rewrite must keep the facts. `--compare` checks the rewrite against the original. It reports an error and exits with status 1 if the rewrite adds a fact: a number, date, time, name, link or code span. Two numbers that swap places in one sentence count as an error too. It warns if the rewrite drops any of those, turns a yes into a no, or changes what is possible or required (for example, "can" becomes "must").
+A rewrite must keep the facts. `--compare` checks the rewrite against the original. It reports an error and exits with status 1 if the rewrite adds a fact: a number, date, time, name, link or code span. Two numbers that trade places count as an error too, if the words around them stay the same. If one of those words changed as well, it only warns. Units count as part of a number: KB, MB, GB, TB, mg, g, kg, mm, cm, m, km, miles, ml and liters. It also warns if the rewrite drops a fact, turns a yes into a no, or changes what is possible or required (for example, "can" becomes "must").
 
 ```bash
 npx sasake check --compare old.md new.md --lang en
@@ -121,7 +121,7 @@ For VS Code, install a generic LSP client extension and point it at `npx -y sasa
 
 ## Measured
 
-[evals/](evals/) contains 64 short English and Turkish samples with the flags each should get, plus 54 samples that should pass with no flags. On the 20 held-out samples, the scan now catches all 40 flags the set expects, and every flag it raises is correct. The 1.0.0 rules came from the sources in [sentences.md](skills/sasake/references/sentences.md#sources), but the people who wrote the rules could see these samples, so expect lower recall on new text. It flags none of the 54 samples that should pass, and CI fails if it flags more than 10% of them. With the skill in the prompt, Claude Sonnet's rewrites averaged 0.10 flags, against 0.30 to 0.50 without it. Both Sonnet and GPT-6.2 Sol wrote rewrites that were easier to read with the skill. One rewrite with the skill dropped a fact. The full numbers, dates and caveats are in [evals/RESULTS.md](evals/RESULTS.md).
+[evals/](evals/) contains 64 short English and Turkish samples with the flags each should get, plus 54 samples that should pass with no flags. On the 20 held-out samples, the scan now catches all 40 flags the set expects, and every flag it raises is correct. The 1.0.0 rules came from the sources in [sentences.md](skills/sasake/references/sentences.md#sources), but the people who wrote the rules could see these samples, so expect lower recall on new text. It flags none of the 54 samples that should pass, and CI fails if it flags more than 10% of them. We also asked Claude Sonnet and GPT-6.3 Astra to rewrite the held-out samples with and without the skill. Both removed almost every flag either way. In Turkish, both wrote text that was easier to read with the skill. In English, we saw no clear gain. The full numbers, dates and caveats are in [evals/RESULTS.md](evals/RESULTS.md).
 
 `--readability` scores a single file, or compares a rewrite's score with the original's. It uses Flesch Reading Ease for English and Ateşman for Turkish. A higher score means the text is easier to read. The commit gate never requires a readability score.
 
@@ -150,7 +150,7 @@ Rules in a prompt get lost in long sessions. The hooks keep them in place:
 | Store write | An MCP tool is about to send store text: metadata, What's New, localizations | Asks you to confirm, and lists the evidence you should see first |
 | Commit | `git commit` changes user-facing files and the message has no `Word choice` block or no `Cold read` line | Holds the commit and lists each missing step, with an example line |
 
-Run `npx sasake check-msg FILE` to test a commit message before you commit. It reads the message from standard input if you give no file. Each `Word choice` block needs at least one line under it, and the `Cold read` line needs a real result: "pending", "TBD" or a score above 50 does not pass.
+Run `npx sasake check-msg FILE` to test a commit message before you commit. It reads the message from standard input if you give no file. Each `Word choice` block needs at least one line under it, and the `Cold read` line needs a real result: "pending", "TBD", a missing score or a score above 50 does not pass.
 
 A commit that changes no wording, such as a typo fix, a new link or a version bump, passes with `Word choice: none (typo fix)` and `Cold read: none (typo fix)`. Do not skip the gate with `--no-verify`. The GitHub Action below checks every commit again on the server.
 
@@ -230,7 +230,7 @@ For other clients, add this server to the MCP configuration:
 ```
 
 - `check_words` compares candidate words using the same sources as the CLI.
-- `scan_text` flags sentence shapes and stock phrases.
+- `scan_text` flags sentence shapes and stock phrases. For store text, add `field` (such as `subtitle`) to check the length limit too.
 - `compare_texts` checks a rewrite for added or dropped facts, negation and modal verbs.
 - `explain_pattern` shows the row for a pattern in `references/sentences.md`, including the fix.
 - `fix_text` returns the text with the same space and ellipsis fixes as `--fix`. It writes no files.

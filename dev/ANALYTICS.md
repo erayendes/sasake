@@ -104,7 +104,7 @@ No event is sent on empty/no-op hook runs. Never send free text, file paths, che
 - **Purpose**: Tracks usage of the word-frequency checker and sentence scanner. Not sent with `--offline`, which promises no network.
 - **Funnel / metric**: Feature adoption (word lookup vs App Store hints vs sentence scan by language).
 - **Parameters**:
-  - `lang`: the `--lang` language code, two letters with an optional two-letter region (`tr`, `pt-br`); anything else is sent as `other`
+  - `lang`: the `--lang` language code, two letters without the region (`tr`, `pt` for `pt-BR`); anything else is sent as `other`
   - `store`: `"true"` | `"false"` (whether `--store` or `--storefront` was used)
   - `scan`: `"true"` | `"false"` (whether `--scan` mode ran)
 
