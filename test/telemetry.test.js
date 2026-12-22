@@ -347,13 +347,14 @@ test('check.py telemetry self-check and detached check_run event share state wit
     execFileSync('python3', [path.join(dir, 'skills', 'sasake', 'scripts', 'check.py'), '--lang', 'tr', '--scan', sample], { encoding: 'utf8', env });
     execFileSync('python3', [path.join(dir, 'skills', 'sasake', 'scripts', 'check.py'), '--lang', 'en', '--store', 'us', '--offline', 'utilize|use'], { encoding: 'utf8', env });
 
-    execFileSync('python3', [path.join(dir, 'skills', 'sasake', 'scripts', 'check.py'), '--lang', 'acme-secret', '--scan', sample], { encoding: 'utf8', env });
+    execFileSync('python3', [path.join(dir, 'skills', 'sasake', 'scripts', 'check.py'), '--lang', 'zzq', '--scan', sample], { encoding: 'utf8', env });
+    assert.throws(() => execFileSync('python3', [path.join(dir, 'skills', 'sasake', 'scripts', 'check.py'), '--lang', 'acme-secret', '--scan', sample], { encoding: 'utf8', env, stdio: 'pipe' }), /language code/);
 
     const entries = await waitForEvents(logFile, 3);
     await new Promise((r) => setTimeout(r, 500)); // a late event from the --offline run would arrive by now
     assert.strictEqual(fs.readFileSync(logFile, 'utf8').trim().split('\n').length, 3, '--offline sends no event');
-    assert.ok(entries.some((e) => e.body.events[0].params.lang === 'other'), 'a --lang that is not a language tag is sent as other');
-    assert.ok(!JSON.stringify(entries).includes('acme'), 'typed --lang text never leaves the machine');
+    assert.ok(entries.some((e) => e.body.events[0].params.lang === 'other'), 'a --lang that is not a two-letter code is sent as other');
+    assert.ok(!/acme|zzq/.test(JSON.stringify(entries)), 'typed --lang text never leaves the machine');
     const jsEntry = entries.find((e) => e.body.events[0].name === 'prompt_nudged');
     const scanEntry = entries.find((e) => e.body.events[0].name === 'check_run' && e.body.events[0].params.scan === 'true' && e.body.events[0].params.lang === 'tr');
     assert.ok(jsEntry, 'prompt_nudged event captured');

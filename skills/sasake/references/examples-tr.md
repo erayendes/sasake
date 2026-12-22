@@ -60,6 +60,9 @@ These are examples, not a ban list: the left side can be right in another contex
 | Kesintisiz bir deneyim | [Ne yaparken] araya [ne] girmez. | "seamless experience". Real case. |
 | Tüm tarifler parmaklarınızın ucunda. | Tüm tarifler telefonunuzda. | "at your fingertips". |
 | Küçük adımlar büyük fark yaratır. | Küçük adımlar da işe yarar. | "make a difference". |
+| Masraflarınızı mercek altına alın. | [Hangi dönemde] neye ne kadar harcadığınızı görün. | Name what the reader can check. |
+| Tüm faturalarınız için tek durak noktası. | Tüm faturalarınız [nerede]. | Give the location. |
+| Şehrin kalbinde yer alan oteller | [Semt] otelleri | Use the actual district when known. |
 | Premium, bulut yedeklemesiyle birlikte gelir. | Premium'da bulut yedeklemesi de var. | "comes with". |
 | Uyku, sağlığınızda önemli bir rol oynar. | Uyku sağlığınızı doğrudan etkiler. | "play a role". |
 | Okuma deneyiminizi iyileştirdik. | Okuma ekranında [ne değişti]. | "experience" stands in for a screen. |
@@ -155,6 +158,17 @@ These are examples, not a ban list: the left side can be right in another contex
 | Hesabınızda kayıtlı olan e-posta adresi | Hesabınızdaki e-posta adresi | Needless "olan". |
 | Kim açtı, kim düzenledi görün. | Kimin açtığını, kimin düzenlediğini görün. | English clause skeleton; Turkish uses -DIğI. |
 | Yedekleme hızlıdır ve otomatiktir. | Yedekleme otomatik yapılır ve kısa sürer. | "is… and is"; Turkish puts the suffix on the last one only. |
+| Şunu belirtmek gerekir ki davet 24 saat geçerli. | Davet 24 saat geçerli. | Give the limit first. |
+| Bu bağlamda mevcut olan kuralları değiştirebilirsiniz. | Kuralları değiştirebilirsiniz. | The reader already sees the rules. |
+| Bakiye göz önünde bulundurulduğunda tutar oldukça yüksek. | Tutar [kaç] TL, bakiyeniz [kaç] TL. | Show both amounts and let the reader compare. |
+| Sonuç olarak iki seçenek mevcuttur. | İki seçeneğiniz var. | Drop the summary cue and use “var”. |
+| Teslimatın gecikebilme ihtimali bulunmaktadır. | Teslimat gecikebilir. | One suffix conveys uncertainty. |
+| Kayıtlar göstermektedir ki son giriş dün yapıldı. | Hesabınıza en son dün giriş yapıldı. | Lead with the event. |
+| Uzmanlar belirtiyor ki ara vermek son derece önemli. | [Kaynak] mola vermeyi öneriyor. | Cite the source if it makes that recommendation. |
+| Başvuru sayısındaki artış ilginin arttığını gözler önüne sermektedir. | [Dönem] içinde başvuru sayısı [kaçtan] [kaça] çıktı. | Report the count without guessing the reason. |
+| Yazı boyutu okunabilirlik açısından büyük bir önem taşır. | Yazı boyutu metnin ne kadar kolay okunduğunu etkiler. | Name the effect. |
+| Siparişiniz ekibimiz tarafından kontrol edildi. | Siparişinizi kontrol ettik. | The team can speak for itself. |
+| Elbette! İşte düzenlediğim duyuru metni. | (silin) | Start with the announcement itself. |
 
 ## 5. UI strings
 
@@ -304,6 +318,9 @@ These look like a pattern above but are right. Leave them.
 | Sorun yaşıyorsanız bize yazın. | "yaşamak" calque | "sorun yaşamak" is established Turkish. |
 | Web sitemizi ziyaret edin. | "visit" calque | Established Turkish. |
 | Kıble, Kâbe'nin bulunduğu yöndür. | -DIr | A definition; -DIr belongs there. |
+| Mevcut parolanızı girin. | “mevcut olan” | Distinguishes the current password from the new one. |
+| Çizim Derya tarafından yapıldı. | “tarafından” | The artist is the new information. |
+| Son güncelleme 14.05.2026'da yayımlandı. | Version after noun | The number is a date. |
 | Ayrıca bildirim sesini Ayarlar'dan değiştirebilirsiniz. | ayrıca ×27.1 | The ratio is about habit; once, linking a second fact, it is fine. |
 | Oynat | "play" calque | Right for video; music takes "Çal". |
 | Keşfet | Hype word | Established tab name. |
@@ -312,11 +329,53 @@ These look like a pattern above but are right. Leave them.
 | Anlayışınız için teşekkür ederiz. | Formal formula | Natural in an outage or apology notice. |
 | Gizlilik Politikası | Title Case | The name of a document. |
 
+## 10. Omit needless words
+
+From Strunk's *Elements of Style*: a sentence should have no word it does not need. In Turkish the extra words are often nouns built from verbs, "olan" and "-mektedir".
+
+| Yapay | Doğal | Neden |
+|---|---|---|
+| Dosyanın dışa aktarılamamasının nedeni, dosyanın açık olmasıdır. | Dosya açık olduğu için dışa aktarılamadı. | "nedeni … -dır" is "için". |
+| Şu an itibarıyla bu özellik yalnızca Pro plandaki kullanıcılar tarafından kullanılabilmektedir. | Bu özellik şimdilik yalnızca Pro planda var. | "Şu an itibarıyla" is "şimdilik"; "kullanıcılar tarafından" adds nothing. |
+| Her bir yedek tek tek hatalara karşı kontrol edilir. | Her yedek hata denetiminden geçer. | "Her bir" and "tek tek" say the same thing. |
+| Uygulama, PDF formatında olan dosyaları açabilme özelliğine sahiptir. | Uygulama PDF dosyalarını açar. | "özelliğine sahiptir" hides the verb; "formatında olan" is the noun. |
+| Değişikliklerinizi kaydetmek için Kaydet düğmesine dokunmanız yeterlidir. | Kaydet'e dokunun. | The button name already says what it does. |
+
+## 11. Put statements in positive form
+
+Also from Strunk: say what is, not what is not. Turkish piles up negatives easily ("değil", "-mAz", "olmadan"); the reader then has to undo each one. Warnings the reader needs stay negative ("Bu işlem geri alınamaz").
+
+| Yapay | Doğal | Neden |
+|---|---|---|
+| Uygulamayı kapatmadan önce kaydetmeyi unutmayın. | Uygulamayı kapatmadan önce kaydedin. | The instruction, without "unutmayın". |
+| Fotoğraf pek net değil. | Fotoğraf bulanık. | One word for what it is. |
+| Eşitlemenin birkaç dakika sürmesi alışılmadık bir durum değildir. | Eşitleme çoğu zaman birkaç dakika sürer. | "alışılmadık değil" is "çoğu zaman". |
+| Deneme süresi bitmeden ücret alınmaz. | Ücret, deneme süresi bittiğinde [tarih] tarihinde alınır. | Say when the charge happens. |
+| Bu alan boş bırakılamaz. | Adınızı girin. | Say what to enter. |
+
+## 12. Yazım
+
+TDK spelling of the small words that join or split. `check.py --scan` marks the unambiguous cases automatically (including `bende geldim`, `evde ki`, `geldimi?` and wrong suffixes on numbers or tech terms); true homographs such as `oda` vs `o da` still need a person to read the sentence.
+
+| Yapay | Doğal | Neden |
+|---|---|---|
+| Fotoğraf yada video ekleyin. Hemde ücretsiz. | Fotoğraf ya da video ekleyin. Üstelik ücretsiz. | The conjunction "de/da" is a separate word; "hem de" can usually go. |
+| Bende geldim. Sizde deneyin. | Ben de geldim. Siz de deneyin. | Pronoun + conjunction `de` is separate when the verb agrees with the pronoun. |
+| Biliyorumki süre doldu. | Süre doldu. | Conjunction "ki" is separate ("biliyorum ki"); here the opener can go too. |
+| Oysa ki dosyayı kaydetmiştik. | Oysaki dosyayı kaydetmiştik. | Fixed conjunctions (`oysaki`, `mademki`, `hâlbuki`, `meğerki`) stay joined. |
+| Evde ki yazıcıyı seçin. Dünki sürüm çıktı. | Evdeki yazıcıyı seçin. Dünkü sürüm çıktı. | Suffix "-ki" stays attached; `dünkü`, `bugünkü`, `öbürkü` take a rounded vowel. |
+| Silmek istediğinize eminmisiniz? İşlem oldumu? | Silinsin mi? İşlem bitti mi? | The question particle "mi" is a separate word and matches the previous vowel. |
+| Toplantı Ankara' da. Kitap ta var. | Toplantı Ankara'da. Kitap da var. | A suffix after an apostrophe joins it; "ta/te" is never a word of its own: write "-ta" attached or the conjunction "da". |
+| Toplantı 13.00'da. Yeni cache'ı temizleyin. | Toplantı 13.00'te. Yeni cache'i temizleyin. | Suffixes follow Turkish pronunciation (`on üçte`, `keş-i`). |
+
 ## Sources
 
 Rewritten in our own words from:
 - [turkish-native](https://github.com/oguzhankayan/turkish-native) (MIT): sentence architecture, verb and lexical fit, product UI localization, marketing copy, register.
 - [turkish-anti-ai-skill](https://github.com/yucezerey/turkish-anti-ai-skill) (MIT): AI Türkçesi sözlüğü, sentaks ve morfoloji, register examples, TDK punctuation.
+- [turkish-humanizer](https://github.com/deligoez/skills) (MIT): collocation, copula avoidance and `-mış olan` tells.
+- [yontu](https://github.com/senrecep/yontu) (MIT): TDK `de/da`, `ki`, `mi` spelling rules and discourse tells.
 - [ai-34-languages](https://github.com/fsu-langcomp/ai-34-languages) (MIT-0/CC0): the measured `×N` ratios in section 1.
+- Sections 10 and 11: William Strunk Jr., *The Elements of Style* (1918, public domain), rules 13 and 11, and the idea of the `writing-clearly-and-concisely` skill; the examples are our own.
 
 Rows marked "Real case" were found and fixed in a shipped app.

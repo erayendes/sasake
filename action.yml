@@ -1,0 +1,53 @@
+# sasake commit gate on the server. Every commit in the pull request (or push) that changes
+# user-facing text must carry a "Word choice" block and a "Cold read" line, the same test as the
+# git commit-msg hook. Changed user-facing files are then scanned for machine-like sentences
+# (warnings only, unless strict is 'true').
+#
+# The workflow must check out the full history so every commit in the range is there:
+#   - uses: actions/checkout@v7
+#     with:
+#       fetch-depth: 0
+#
+# With comment: 'true', a pull_request run also writes one comment on the pull request (found
+# again by the hidden marker <!-- sasake -->) and updates it on each run. The job then needs:
+#   permissions:
+#     contents: read
+#     pull-requests: write
+#
+# Only GitHub-owned actions are used, pinned to the same SHA as .github/workflows/ci.yml;
+# uv comes from pip, so nothing third-party is installed.
+name: sasake
+description: Holds commits that change user-facing text without word choice evidence, and marks machine-like sentences.
+author: Eray Endes
+branding:
+  icon: check-circle
+  color: red
+inputs:
+  strict:
+    description: "'true' fails the job when the sentence scan marks a sentence. The commit check always fails the job."
+    required: false
+    default: 'false'
+  comment:
+    description: "'true' posts one pull request comment that lists each commit lacking its word notes, with the steps to fix it, and updates that same comment on each run. Needs 'permissions: pull-requests: write' in the workflow. It never changes the result of the job."
+    required: false
+    default: 'false'
+  token:
+    description: Token for the pull request comment. Used only when comment is 'true'.
+    required: false
+    default: ${{ github.token }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: '20'
+    - name: Install uv for the sentence scan
+      shell: bash
+      run: python -m pip install --quiet uv || echo "::notice title=sasake::uv could not be installed, so the sentence scan will be skipped."
+    - name: Check commits and scan changed text
+      shell: bash
+      env:
+        SASAKE_STRICT: ${{ inputs.strict == 'true' && '1' || '0' }}
+        SASAKE_COMMENT: ${{ inputs.comment == 'true' && 'true' || 'false' }}
+        GITHUB_TOKEN: ${{ inputs.comment == 'true' && inputs.token || '' }}
+      run: node "$GITHUB_ACTION_PATH/hooks/sasake.js" ci

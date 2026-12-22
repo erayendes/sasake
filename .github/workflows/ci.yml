@@ -31,16 +31,34 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '20'
-      - run: node --test
+      # Same files as `npm test`. cmd.exe does not expand the pattern, and neither does Node 20.
+      - run: node --test test/*.test.js
+        shell: bash
       - run: node cli/sasake.js install --dry-run --all
       - name: Word check works offline and picks the common word
         shell: bash
         run: |
           python -m pip install --quiet uv
           uv run -q skills/sasake/scripts/check.py --lang en --offline "utilize|use" | grep -q '^\* use'
+      - name: Python tests (scan cases and check.py)
+        shell: bash
+        run: uv run -q --no-project --python 3.12 python -m unittest discover -s test -p "test_*.py"
       - name: Sentence scan marks a machine-like shape and leaves a plain one
         shell: bash
         run: |
           printf 'Sadece bir uygulama değil, aynı zamanda bir rehber.\n\nAyarlardan bildirimleri açabilirsiniz.\n' > scan.md
           out=$(uv run -q skills/sasake/scripts/check.py --lang tr --scan scan.md)
           echo "$out" | grep -q 'contrast' && ! echo "$out" | grep -q 'açabilirsiniz'
+
+  gate:
+    # The repo's own Action on its own pull requests: every commit that changes user-facing
+    # text needs a "Word choice" block and a "Cold read" line.
+    name: Commit gate
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: ./

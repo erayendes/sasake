@@ -47,7 +47,7 @@ Every event includes the following parameters (and `app_version`, `release_chann
 
 | Parameter | Type | Allowed values / format |
 |---|---|---|
-| `app_version` | string | Plugin version from `package.json` (fallback `0.2.1` for standalone copied scripts) |
+| `app_version` | string | Plugin version from `package.json` (fallback `1.0.0` for standalone copied scripts) |
 | `release_channel` | string | `beta` when `app_version` contains `-`, else `stable` |
 | `platform` | string | `darwin`, `linux`, `win32`, etc. (`process.platform` / `sys.platform`) |
 | `os_major` | string | Major OS release number (`os.release()` / `platform.release()` before first `.`) |
@@ -104,7 +104,7 @@ No event is sent on empty/no-op hook runs. Never send free text, file paths, che
 - **Purpose**: Tracks usage of the word-frequency checker and sentence scanner. Not sent with `--offline`, which promises no network.
 - **Funnel / metric**: Feature adoption (word lookup vs App Store hints vs sentence scan by language).
 - **Parameters**:
-  - `lang`: the `--lang` language code, two letters with an optional two-letter region (`tr`, `pt-br`); anything else is sent as `other`
+  - `lang`: the `--lang` language code, two letters without the region (`tr`, `pt` for `pt-BR`); anything else is sent as `other`
   - `store`: `"true"` | `"false"` (whether `--store` or `--storefront` was used)
   - `scan`: `"true"` | `"false"` (whether `--scan` mode ran)
 

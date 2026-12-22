@@ -22,7 +22,7 @@ The word check measures one word at a time. A sentence made of common words can 
 | Trailing pile-on | a full claim, a comma, then an -ing clause or more benefits / …, …arak | Ban | End at the claim; a new fact gets its own sentence |
 | Question, then answer | The result? … / Sonuç mu? … | Ban (FAQ questions are fine) | Keep only the answer |
 | Colon reveal | The best part: … / En güzeli: … | Ban | Write a plain sentence |
-| Dash as a pause | — | Ban in short text, 1-2 per page | Period, comma or parentheses |
+| Dash as a pause | — / -- | Ban (in short text, 1-2 per page; Cap for --) | Period, comma or parentheses |
 | Empty opener or frame | in today's … world; whether you're X or Y; when it comes to / günümüzün … dünyasında; … söz konusu olduğunda | Ban | Start with the subject |
 | Tidy closer | a quotable last line that could close any page | Ban | End on a fact or the action |
 | Dodging "is" and "has" | serves as, boasts / olarak hizmet verir, -e sahiptir | Cap | Use is/has, or the real verb |
@@ -30,13 +30,80 @@ The word check measures one word at a time. A sentence made of common words can 
 | Reflexive threes | three adjectives, three benefits | Cap | As many as the facts |
 | Hype words | seamless, unlock, elevate, journey / kesintisiz, deneyim, yolculuk, dönüştürün | Cap | The fact behind the word |
 | Synonym cycling | one thing, several names on one page | Cap | Pick one word and repeat it |
-| Same rhythm | every sentence the same length | Cap | Let each sentence be as long as its thought |
+| Same rhythm | every sentence the same length | Cap (a whole-file warning when sentence lengths barely vary) | Let each sentence be as long as its thought |
+| Roundabout opener | It is worth noting that; it should be noted that; as far as X is concerned; the thing is | Ban | Start with the point |
+| Same opening word | three sentences in a row that start with the same word: You can… You can… You can… | Cap | Merge them into one sentence or a list |
+| Stacked qualifiers | very truly; incredibly, extremely; highly robust and scalable; powerful, intuitive and flexible | Ban | Keep one word, or give the fact behind it |
+| Chatbot leftover | I hope this helps; Certainly!; Great question; As an AI, I… / Elbette! İşte düzenlediğim … | Ban | Delete it; start with the requested text |
+| Text about itself | In this guide, we will…; Let's dive in; Below you will find…; This section explains… | Ban (Cap for "This section explains") | Start with the content |
+| Mixed quotes | ’ next to ' in one paragraph; "…” or “…" | Ban | Use one quote style for the whole file |
+| Decorative bold | **bold** on two or more lowercase words in one sentence | Ban | Bold only what the reader must not miss, or nothing |
+| Passive voice | is/was/been + past participle: your files are uploaded | Cap | Name who does it: the app uploads your files |
+| Filler word | just, really, actually, basically, simply, literally, extremely, quite, significantly; Importantly, | Cap | Delete it; keep it only if the meaning changes |
+| "There is/are" opening | There are three ways to… | Cap | Start with the subject: You can … in three ways |
+| Starts with so | So let's look at… / So, here is… | Cap | Drop So or join with the previous sentence |
+| Repeated word | the the, to to / ve ve, ama ama | Ban | Delete the duplicated word |
+| Meaningless link text | Click here, Tap here, Read more, Learn more / Buraya tıklayın, Daha fazla öğren | Ban (readme, docs, ui) | Name where the link goes |
+| Padded phrase | in order to, due to the fact that, at this point in time, prior to, has the ability to, a wide range of | Ban (Cap: in order to, prior to, a wide range of) | The short form: to, because, now, before, can |
+| Paired benefits | Sadece … yapmakla kalmaz, … | Ban | State both actions directly |
+| Formal present | -mektedir, -maktadır, bulunmaktadır | Cap (and a whole-file warning above 30% of sentences) | Use the ordinary present tense or var |
+| Repeated formal ending | Three sentences in a row ending in -mIştIr | Cap | Use plain past (-DI) or vary sentence endings |
+| Padded existence | mevcut olan, mevcuttur | Cap | Drop olan or use var |
+| Repeated copula | hızlıdır ve güvenlidir | Cap | Keep the ending on the last adjective |
+| Institutional passive | ekibimiz tarafından, tarafımızca | Cap | Name the actor and use an active verb |
+| Nominalized instruction | … yapmanız gerekmektedir | Cap | Give the instruction directly |
+| Hidden action | … işlemini gerçekleştirin | Cap | Use the action verb |
+| Padded article | büyük bir önem taşır | Cap | Drop bir or describe the effect |
+| Inflated role | kritik bir rol oynar | Cap | Explain what changes |
+| Reporting clause | göstermektedir ki … | Cap | Lead with the finding |
+| Unnamed source | uzmanlar belirtiyor ki … | Cap | Cite the source or remove the claim |
+| Restated consequence | Bu da … anlamına gelir | Cap | State the consequence directly |
+| Repeated noun | bir araç ekledik, bu araç … | Cap | Put the description before the noun |
+| Editorial tail | gözler önüne sermektedir | Cap | End with the evidence |
+| Double hedge | … olabilme ihtimali bulunmaktadır | Cap | Express uncertainty once |
+| Repeated opening | Siz … Siz … Siz … | Cap | Drop subjects already expressed by the verb |
+| Translated greeting | Mutlu pazartesiler! | Cap | Use a natural greeting |
+| Translated question | Kim açtı, kim sildi görün | Cap | Use kimin … yaptığını |
+| Version order | Sürüm 3.2 ile … | Cap | Put the version number first |
+| Translated sharing instruction | WhatsApp'ta gönderin | Cap | Use the case required by the action |
+| English punctuation | …, ve … / %8.5 / 14:30 / 25% / 2024–2026 / 1,500 kişi | Cap | Use Turkish conjunction, time (14.30), hyphen and decimal conventions |
+| Announced emphasis | Şunu belirtmek gerekir ki … | Ban | State the fact directly |
+| Padded transition | bu bağlamda, buna ek olarak | Cap | Keep the link only when it adds meaning |
+| Inflated emphasis | son derece, oldukça önemli | Cap | Give the measure or consequence |
+| De/da attached | yada, hemde, yinede, bilede, Bende geldim, Ankara'dada, gelecekde | Ban | Write the conjunction apart: ya da, hem de, yine de, ben de |
+| Suffix written apart | Ankara' da, Drive’ dan, Ali' ye, sayesin de | Ban | Join the suffix to the apostrophe: Ankara'da, sayesinde |
+| Wrong suffix after apostrophe | 2024'de, 13.00'da, cache'ı, GitHub'de | Ban | Match the suffix to how the number, time or word sounds in Turkish |
+| Te/ta written apart | kitap ta, sepet te (not ta ki, ta kendisi, ta baştan) | Ban | Attach the locative (kitapta) or write the conjunction as da/de (kitap da) |
+| Ki attached | biliyorumki, geldimki, dediki, demekki, umarımki, öyleki | Ban | Write the conjunction apart: biliyorum ki; the suffix stays attached (evdeki, yarınki, benimki) |
+| Ki written apart | evde ki, Ankara'da ki, bugün ki, oysa ki, madem ki | Ban | Attach suffix -ki (evdeki) and fixed conjunctions (oysaki, mademki, hâlbuki) |
+| Wrong -ki spelling | dünki, bugünki, öbürki | Ban | Round the vowel on these three: dünkü, bugünkü, öbürkü |
+| Question particle attached | gelecekmi, geldimi?, olmazmı?, gördünmü?, varmı, eminmisiniz | Ban | Write mi/mı/mu/mü apart: gelecek mi, geldi mi?, emin misiniz |
+| Question particle split | gelecek mi sin, uygun mu dur | Ban | Join personal and copula endings to mi/mı/mu/mü: gelecek misin |
+| Wrong question particle | Okul mi?, Doğru mi?, Var mu? | Ban | Match the vowel to the preceding word: Okul mu?, Var mı? |
+| TDK spelling | herşey, birşey, bir çok, farkettim, işbirliği, döküman | Ban | Follow TDK spelling: her şey, birçok, fark ettim, iş birliği, doküman |
 
 The shapes are signs, not a full list. A sentence that matches none of them can still be wrong; the steps below catch the rest.
 
+## Packs
+
+The scan reads the rows above from packs: the English rows from [packs/en.py](../packs/en.py), the Turkish rows from [packs/tr.py](../packs/tr.py), and the dash and question rows from [packs/any.py](../packs/any.py). Each pack keeps sentences that must and must not get each mark, and `--test-rule` checks them. [packs.md](packs.md) lists every pack and shows how to turn one on or off.
+
+## Text types
+
+`--kind` (or the file path) picks a profile. The numbers are starting values; the tests tune them.
+
+| Kind | Max words per sentence | Checks |
+|---|---:|---|
+| readme | 20 | Rhythm, density, long sentences |
+| changelog | 20 | Rhythm, density, long sentences |
+| store | 20 | Density, long sentences, field limits and repeated keywords |
+| ui | 20 | Density, link text, errors without a cause, long all-caps strings |
+| docs | 20 | Rhythm, density, long sentences |
+| commit | 20 | Rhythm, density, long sentences |
+
 ## Check
 
-1. `check.py --lang <code> --scan <file>...` marks what a script can see: dashes, contrast and negation shapes (en, tr), a short question answered in the same text, a sentence over 20 words with more than two commas. It only warns.
+1. `check.py --lang <code> --scan <file>...` marks what a script can see: most English and Turkish shapes above, stock phrases with a shorter form, dashes, a short question answered in the same text, a sentence over 20 words with more than two commas (a Cap up to 29 words, a Ban from 30), and two whole-file signs (sentences that are all about the same length, too many -mektedir endings). A Cap shape counts only when a second mark is in the same paragraph. The script only warns.
 2. Read every marked sentence. Rewrite it, or keep it if it is right; a mark is not a verdict.
 3. Read the whole text out loud. Mark every place it sounds like an ad, a press release or a translation, and rewrite it.
 4. Read the last sentence of each block for a tidy closer, and run the swap test on the title and the first sentence.
@@ -46,3 +113,13 @@ The shapes are signs, not a full list. A sentence that matches none of them can 
 Rewritten in our own words from:
 - the `copywriting` skill's `references/ai-tells.md` in [marketingskills](https://github.com/coreyhaines31/marketingskills) (MIT)
 - Wikipedia, [Signs of AI writing](https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing)
+- [turkish-anti-ai-skill](https://github.com/yucezerey/turkish-anti-ai-skill) (MIT): Turkish syntax, morphology, translated idioms, TDK suffixes and `-mAktAdIr` density
+- [turkish-humanizer](https://github.com/deligoez/skills) (MIT): bureaucratic light verbs, `-mış olan` chains, manner adverb calques and register rules
+- [yontu](https://github.com/senrecep/yontu) (MIT): Turkish TDK rules for `de/da`, `ki`, `mi` and apostrophe suffixes, plus discourse patterns
+- [write-good](https://github.com/btford/write-good) (MIT): passive voice, filler words, "There is/are" openings, repeated adjacent words and "So" starters
+- [proselint](https://github.com/amperser/proselint) (BSD-3-Clause): redundant phrases, commercialese, uncomparables and hedging with shorter forms
+- [humanizer](https://github.com/blader/humanizer) (MIT): chatbot leftovers, text that describes itself, shallow `-ing` tails, copula avoidance and the weak-pattern rule
+- [stop-slop](https://github.com/hardikpandya/stop-slop) (MIT): split contrast shapes, throat-clearing openers, business jargon and false agency
+- Türk Dil Kurumu, [Yazım Kılavuzu](https://yazim.tdk.gov.tr/index.html): the spelling rules for de/da, ki and mi; rows written in our own words
+- [unslop](https://github.com/theclaymethod/unslop) (unlicensed; idea only, without code or text): sentence length variation as a whole-file sign
+- [alex](https://github.com/get-alex/alex) (MIT, idea only; every entry, exclusion and example is our own): categories for the `inclusive` pack

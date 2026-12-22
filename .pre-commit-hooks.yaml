@@ -1,0 +1,24 @@
+# pre-commit hooks for sasake (https://pre-commit.com).
+# Both run hooks/sasake.js from this repository with `language: script`: the entry path is
+# relative to this repository, and nothing is installed. Needs Node.js >= 18; the scan also needs uv.
+# hooks/sasake.js must stay executable (git mode 100755).
+
+- id: sasake-scan
+  name: sasake sentence scan
+  description: Marks machine-like sentences in staged user-facing files. Warns only; set "lang" in .sasake.json to turn it on.
+  entry: hooks/sasake.js
+  args: [scan]
+  language: script
+  types: [text]
+  stages: [pre-commit]
+  verbose: true
+  minimum_pre_commit_version: '3.2.0'
+
+- id: sasake-commit-msg
+  name: sasake commit gate
+  description: Holds a commit that changes user-facing text until its message has a "Word choice" block and a "Cold read" line.
+  entry: hooks/sasake.js
+  args: [commit-msg]
+  language: script
+  stages: [commit-msg]
+  minimum_pre_commit_version: '3.2.0'

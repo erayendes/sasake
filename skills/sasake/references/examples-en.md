@@ -247,6 +247,11 @@ Brackets mark a fact you must supply: `[N]`, `[App]`, `[feature]`, `[date]`. Nev
 | By using smart lists, you can save time. | Smart lists collect [what] for you. | "By + -ing" opener |
 | Here's why this matters. | *Cut it.* | Self-narration |
 | This may potentially help reduce errors. | *This reduces errors. Or: this can catch [what].* | Stacked hedges |
+| It is worth noting that sync runs only on Wi-Fi. | Sync runs only on Wi-Fi. | Roundabout opener; start with the fact |
+| In this guide, we will walk you through setting up sync. | *Cut it. Start with the first step.* | The text describes itself |
+| A highly robust and scalable sync engine. | Sync keeps [N] devices up to date. | Stacked qualifiers; one fact beats three adjectives |
+| Sync stopped due to the fact that the disk is full. | Sync stopped because the disk is full. | Padded phrase; "because" is enough |
+| You can add tags. You can pin notes. You can share lists. | Add tags, pin notes and share lists. | Same opening word three times |
 | Your workspace… your hub… your dashboard… (same screen) | *Your dashboard (every time)* | Synonym cycling; one thing, one name |
 
 ## 5. UI strings
@@ -375,6 +380,8 @@ Brackets mark a fact you must supply: `[N]`, `[App]`, `[feature]`, `[date]`. Nev
 | Loading..... | Loading… | One ellipsis character |
 | Stay tuned... | Coming in [month]. | Trailing teaser |
 | **Speed:** Faster sync. **Design:** New icons. | Sync is faster, and the icons are new. | Bold label on every item |
+| Sync is **really** fast and **always** on. | Sync runs every [N] minutes. | Bold as decoration; bold only what the reader must not miss |
+| Don’t close the app while it's syncing. | Don't close the app while it's syncing. | Curly and straight apostrophes mixed; follow the file's style |
 | FREE TRIAL / IMPORTANT: | Free trial / Important: | All caps shouts |
 | Go to Settings → Privacy | Go to Settings > Privacy & Security | Use the path style and exact names of the platform |
 | 𝗡𝗘𝗪 𝗙𝗘𝗔𝗧𝗨𝗥𝗘𝗦 (store description) | New features (on its own line) | Fake-bold letters are read out one by one by screen readers and don't match searches |
@@ -415,6 +422,32 @@ These look like a pattern above but are what a native writer would put there.
 | Changelog formula | Small fixes. (a release with only small fixes) | True and short; there is nothing more to name |
 | Vague link text | Learn more | Standard link after a short explanation |
 
+## 10. Omit needless words
+
+From Strunk's *Elements of Style*: a sentence should have no word it does not need. Cut a word when the sentence says the same thing without it.
+
+| Machine-like | Natural | Why |
+|---|---|---|
+| The reason why the export failed is that the file is open. | The export failed because the file is open. | "The reason why … is that" is "because" |
+| At this point in time, this feature is only available to users on the Pro plan. | For now, this feature is on the Pro plan only. | "At this point in time" is "now"; "users on" adds nothing |
+| Each and every backup is checked for errors. | Every backup is checked for errors. | "Each and every" says "every" twice |
+| The app has the ability to open files that are in the PDF format. | The app opens PDF files. | "Has the ability to" is the verb; "that are in the … format" is the noun |
+| Revert back to the previous config if sync fails. | Return to the previous config if sync fails. | "Revert back" repeats "back"; "revert" or "return" suffices |
+| Both exported lists contain the exact same items. | Both exported lists contain the same items. | "Exact same" says "same" twice |
+| Tap the button that says Save in order to save your changes. | Tap Save. | The button name and the result are already clear |
+
+## 11. Put statements in positive form
+
+Also from Strunk: say what is, not what is not. A negative sentence makes the reader work out the positive one. Warnings the reader needs stay negative ("You can't undo this", section 9).
+
+| Machine-like | Natural | Why |
+|---|---|---|
+| Don't forget to save before you close the app. | Save before you close the app. | The instruction, without the double step |
+| The photo is not very sharp. | The photo is blurry. | One word for what it is |
+| It is not uncommon for sync to take a few minutes. | Sync often takes a few minutes. | "Not uncommon" is "often" |
+| You won't be charged until the trial is over. | Your card is charged on [date], when the trial ends. | Say when the charge happens |
+| This field cannot be left empty. | Enter your name. | Say what to enter |
+
 ## Sources
 
 Rewritten in our own words; no passage is copied. Ratios are measured data from ai-34-languages.
@@ -423,4 +456,7 @@ Rewritten in our own words; no passage is copied. Ratios are measured data from 
 - [blader/humanizer](https://github.com/blader/humanizer) (MIT)
 - [fsu-langcomp/ai-34-languages](https://github.com/fsu-langcomp/ai-34-languages) (MIT-0/CC0): English lemmas GPT-4.1-mini overuses compared with human news text
 - Wikipedia, [Signs of AI writing](https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing)
+- [hardikpandya/stop-slop](https://github.com/hardikpandya/stop-slop) (MIT): split contrast shapes, openers and emphasis clichés
+- [amperser/proselint](https://github.com/amperser/proselint) (BSD-3-Clause): redundant phrases, commercialese and uncomparables
 - Calques and non-native phrasing: common errors in product English by Turkish, German, Spanish and Indian English speakers, written for this file
+- Sections 10 and 11: William Strunk Jr., *The Elements of Style* (1918, public domain), rules 13 and 11, and the idea of the `writing-clearly-and-concisely` skill; the examples are our own
