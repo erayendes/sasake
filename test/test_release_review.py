@@ -43,6 +43,20 @@ class Compare(unittest.TestCase):
         self.assertEqual(kinds("Basic has 5 projects. Pro has 10 projects.", "Basic has 10 projects. Pro has 20 projects."),
                          [("error", "added number"), ("warning", "dropped number")])
 
+    def test_a_third_change_does_not_hide_a_swap(self):
+        found = kinds("Basic costs 5. Pro costs 10. Trial lasts 7 days.", "Basic costs 10. Pro costs 5. Trial lasts 5 days.")
+        self.assertEqual(found, [("warning", "dropped number"), ("error", "swapped numbers")])
+        found = kinds("Plan A: 10 users. Plan B: 20 users. Plan C: 5 users.", "Plan A: 20 users. Plan B: 10 users. Plan C: 6 users.")
+        self.assertIn(("error", "swapped numbers"), found)
+
+    def test_turkish_clock_spelling_changes_nothing_else(self):
+        for old, new in [("Saat 9.00 ile 18.00 arası açık.", "Saat 09:00 ile 18:00 arası açık."), ("9 kişi, saat 9.00", "9 kişi, saat 09:00"),
+                         ("Fiyat 14.30 TL, saat 14:30.", "Fiyat 14,30 TL, saat 14:30."), ("5 bın", "5 bin")]:
+            with self.subTest(old=old):
+                self.assertEqual(kinds(old, new, "tr"), [])
+        self.assertIn(("error", "added code"), kinds("`--time=14.30`", "`--time=14:30`", "tr"))
+        self.assertIn(("error", "added time"), kinds("Open at 9.00", "Open at 09:00", "en"))
+
     def test_turkish_capitals_and_times(self):
         for old, new in [("5 BİN KULLANICI", "5 BİN KULLANICI"), ("5 MİLYON", "5 milyon"), ("Saat 14:30 açılır.", "Saat 14.30 açılır.")]:
             with self.subTest(old=old):
@@ -53,7 +67,7 @@ class Compare(unittest.TestCase):
         for old, new in [("Is it 5 km?", "Is it 5 miles?"), ("Does it weigh 10 kg?", "Does it weigh 10 g?")]:
             with self.subTest(old=old):
                 self.assertIn(("error", "added number"), kinds(old, new))
-        for old, new in [("Max 5 GB.", "Max 5 GB?"), ("Max 5 KG.", "Max 5 kg."), ("Max 5 MB.", "Max 5 mb.")]:
+        for old, new in [("Max 5 GB.", "Max 5 GB?"), ("Max 5 KG.", "Max 5 kg."), ("10 MILES", "10 miles"), ("Max 5 MB.", "Max 5 mb.")]:
             with self.subTest(old=old):
                 self.assertEqual(kinds(old, new), [])
 
@@ -88,6 +102,17 @@ class Compare(unittest.TestCase):
 
 
 class Fix(unittest.TestCase):
+    def test_a_tag_that_is_only_an_example_stops_nothing(self):
+        def fix(text):
+            return check.call_tool("fix_text", {"text": text})
+        text = "Use `grep '<script' index.html`.\nRun `git diff main...HEAD`."
+        self.assertEqual(fix(text), text)
+        for before in ("```html\n<pre>\n```\n\n", "```html\n<code>\n```\n\nUse <code>x</code> here. ", "<!--\n<pre>\n-->\n",
+                       'The "<pre>" element. ', "```\n<pre>\n```\n"):
+            for after in ("", "\n\n<pre>a  b</pre>", "\n\nClose it with `</pre>`."):
+                with self.subTest(before=before, after=after):
+                    self.assertEqual(fix(before + "Wait  now..." + after), before + "Wait now…" + after)
+
     def test_html_code_is_kept(self):
         def fix(text):
             return check.call_tool("fix_text", {"text": text})
@@ -139,10 +164,11 @@ def mcp(name, **arguments):
 
 class Rules(unittest.TestCase):
     def test_turkish_nouns_are_not_questions(self):
-        for text in ("Alarmı kapat.", "Platformu seçin.", "Formu doldurun.", "Bu yılın platformudur.", "Hangi platformu?", "Hangi platformu seçtiniz?"):
+        for text in ("Alarmı kapat.", "Platformu seçin.", "Formu doldurun.", "Bu yılın platformudur.", "Hangi platformu?", "Hangi platformu seçtiniz?",
+                     "Uygulama neden bildirim göndermiyor?", "Dosyayı indirmiyor mu?", "Mesajı göndermiş mi?", "Daha önce indirmiş miydiniz?"):
             with self.subTest(text=text):
                 self.assertNotIn("question particle attached", found(text, "tr", "ui"))
-        for text in ("Yarın gelirmi?", "Yarın gelirmi acaba?", "Kaydetmek istermisiniz?"):
+        for text in ("Yarın gelirmi?", "Yarın gelirmi acaba?", "Yarın gelirmi bilmiyorum.", "Kaydetmek istermisiniz?"):
             with self.subTest(text=text):
                 self.assertIn("question particle attached", found(text, "tr", "ui"))
 
@@ -152,7 +178,8 @@ class Rules(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(found(text, "en", "ui"), [])
         self.assertIn("tidy closer", found("It just works. Period.", "en", "ui"))
-        for text in ("Fields marked in red are required.", "Items in red are required.", "Fix the fields in red."):
+        for text in ("Fields marked in red are required.", "Items in red are required.", "Fix the fields in red.",
+                     "Check the fields in red and try again.", "Fix the fields in red and submit the form."):
             with self.subTest(text=text):
                 self.assertIn("color or position only", found(text, "en", "ui"))
 
@@ -160,10 +187,13 @@ class Rules(unittest.TestCase):
         self.assertIn("wasted keyword", found("app,notes", "en", "store", "keywords"))
         self.assertEqual(found("Fast, free, offline", "en", "store", "description"), [])
         for text in ("Step #1: Pick a photo.", "Fixes issue #1.", "Adım #1: Fotoğraf seçin.", "Rule #1: back up your photos.",
-                     "Player #1 starts the round.", "Question #1 of 10", "#1: Pick a photo.", "# 1 week before launch"):
+                     "Player #1 starts the round.", "Question #1 of 10", "#1: Pick a photo.", "# 1 week before launch",
+                     "Fixes #3, #2, and #1.", "### 1. Title"):
             with self.subTest(text=text):
                 self.assertNotIn("store ranking claim", found(text, "en", "store", "description"))
-        for text in ("The #1 planner", "#1 in productivity", "We're #1!", "Rated #1 by teams", "Türkiye'nin #1 uygulaması", "Plan more. #1 planner.", "We reached #1 in Germany."):
+        for text in ("The #1 planner", "#1 in productivity", "We're #1!", "Rated #1 by teams", "Türkiye'nin #1 uygulaması", "Plan more. #1 planner.", "We reached #1 in Germany.",
+                     "🏆 #1 budgeting app in 30 countries", "• #1 in Finance", "★ #1 Photo Editor ★", "Currently #1 in Europe",
+                     "Finans kategorisinde #1 uygulama.", "Notely: #1 Notes App", "Dünyada #1 uygulama", "App Store #1 planner"):
             with self.subTest(text=text):
                 self.assertIn("store ranking claim", found(text, "en", "store", "description"))
         self.assertIn("wasted keyword", found("ÜCRETSİZ,not", "tr", "store", "keywords"))
@@ -215,7 +245,8 @@ class Editor(unittest.TestCase):
         self.ignored(uri, "\n".join(["Plain words go here now."] * 300 + ["Utilize this game-changer."]))
         self.assertLess(time.monotonic() - start, 2)
         # One ignore line cannot clear marks on two lines, so no fix is offered.
-        self.assertEqual(self.ignored(uri, "Utilize this.\nIt is a game-changer."), [])
+        for after in ("", "\n- Utilize this.", "\n# Utilize this"):
+            self.assertEqual(self.ignored(uri, "Utilize this.\nIt is a game-changer." + after), [])
 
 
 class Speed(unittest.TestCase):

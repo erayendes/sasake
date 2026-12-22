@@ -59,9 +59,9 @@ _PAST_MI_STEMS = (
 )
 _MI_EXTRA_RE = re.compile(
     r"\b[a-zçğıöşü]+(?:m[ae]z|[dt](?:[ıi]n|[ıi]k|[uü]n|[uü]k))m[ıiuü](?:y[ıiuü][mz]|s[ıiuü]n(?:[ıiuü]z)?|d[ıiuü]r|lar|ler)?\b"
-    # The accusative of a loanword looks the same ("alarmı", "platformu"), so a bare form needs a question.
-    r"|\b(?!(?:yirmi|mermi|\w*form|alarm|norm|term|şarm|farm)(?:[ıiuü]|\b))[a-zçğıöşü]{2,}[aeıioöuü]rm[ıiuü]"
-    r"(?:(?:s[ıiuü]n(?:[ıiuü]z)?|y[ıiuü][mz])\b|(?:d[ıiuü]r)?(?=[^.!?\n]{0,80}\?))"
+    # The accusative of a loanword looks the same: "alarmı", "platformu".
+    r"|\b(?!(?:yirmi|mermi)\b|(?:\w*form|term|alarm|norm|şarm|farm)[ıiuü])[a-zçğıöşü]{2,}[aeıioöuü]rm[ıiuü]"
+    r"(?:s[ıiuü]n(?:[ıiuü]z)?|y[ıiuü][mz]|d[ıiuü]r)?\b"
     r"|\b" + _PAST_MI_STEMS + r"[dt][ıiuü]m[ıiuü]\s*\?|\b[a-zçğıöşü]{3,}l[ae]rm[ıiuü]\s*\?"
 )
 _MI_WORD_RE = re.compile(

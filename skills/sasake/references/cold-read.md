@@ -106,7 +106,7 @@ Cold read (<lang>): none (typo fix)
 Soğuk okuma (tr): yok (yazım düzeltmesi)
 ```
 
-The commit gate holds a commit whose Cold read line says FAILED, says PASSED with a score under 35/50, has a score outside 1-50, or only promises a reading ("pending", "TODO", "-", "yapılmadı"). A line in the old free form (no PASSED or FAILED) still passes for now, but write the new form.
+The commit gate holds a commit whose Cold read line says FAILED, says PASSED with no score, has a score under 35/50 or over 50/50, or only promises a reading ("pending", "TODO", "-", "yapılmadı"). A line in the old free form (no PASSED or FAILED) still passes for now, but write the new form.
 
 ## Sources
 

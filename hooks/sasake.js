@@ -197,9 +197,11 @@ const WORD_LINE_RE = /^\s*(?:WORD CHOICE|KELIME SEÇIMI|KELIME SECIMI)(?:\s*\([^
 const READ_LINE_RE = /^[ \t]*(?:COLD READ|SOĞUK OKUMA|SOGUK OKUMA)(?:\s*\([^):\n]*\))?\s*:\s*\S/;
 // Read on upper(): "pending", "TBD", "not run yet", "-", "yapılmadı".
 const EMPTY_FIELD = /^(?:[-–—.…?\s]*|(?:PENDING|TODO|TBD|SKIPPED|MISSING|NOT (?:YET )?(?:RUN|DONE)(?: YET)?|N\/A|BEKLEMEDE|YAPILMADI|YAPILACAK)[.!]*)$/;
-const PROMISE = /^(?:TODO|TBD|PENDING|BEKLEMEDE|YAPILACAK)\b/; // evidence for such a word has an arrow or a number
-const TRAILER = /^\s*(?:(?:[A-Za-z]+-)+by|Change-Id|Refs|Fixes|Closes|Resolves|(?:Bug|Issue)(?=:\s*#?\d+\s*$)):\s/;
-const isEvidence = (text) => !EMPTY_FIELD.test(upper(text)) && !(PROMISE.test(upper(text)) && !/→|->|\d/.test(text)) && !TRAILER.test(text);
+const PROMISE = /^(?:(?:TODO|TBD)\b|(?:PENDING|BEKLEMEDE|YAPILACAK)\s*[:;,(–—-])/; // "TODO: fill in", but not "pending stays, users know it"
+const TRAILER = /^\s*(?:(?:[a-z]+-)+by|Change-Id|Refs|Fixes|Closes|Resolves|(?:Bug|Issue)(?=:\s*#?\d+\s*$)):\s/i;
+const isEmpty = (field) => EMPTY_FIELD.test(upper(field)) || PROMISE.test(upper(field));
+// An arrow between two words is evidence, whatever the words are.
+const isEvidence = (text) => /[^\s-]\s*(?:→|->)\s*\S/.test(text) || (!isEmpty(text) && !TRAILER.test(text));
 // A Word choice header counts only with content: text after its colon, or a line of evidence under it.
 function hasWordNote(msg) {
   const lines = String(msg || '').split(/\r?\n/);
@@ -218,7 +220,7 @@ const missing = (msg) => [!hasWordNote(msg) && '"Word choice (<lang>):" block', 
 
 // Cold read result lines. New form: "Cold read (<lang>): <reader>, <N> round(s), PASSED|FAILED, <score>/50",
 // or "Cold read (<lang>): none (<why>)". Turkish: "Soğuk okuma (tr): ..., GEÇTİ|KALDI, 41/50", "yok (<why>)".
-// A line without PASSED/FAILED is the old free form: it still passes, so 0.4.0 commits stay valid.
+// A line without PASSED/FAILED is the old free form: it still passes unless its score is too low, so 0.4.0 commits stay valid.
 // A line that only promises a cold read: "pending", "TODO", "not run yet", "-", "yapılmadı".
 const PLACEHOLDER = /^(?:[-–—.…?\s]*|(?:pending|todo|tbd|later|skipped|missing|not (?:yet )?(?:run|done)|n\/a|beklemede|yap[ıi]lmad[ıi]|yap[ıi]lacak|sonra)(?=$|[\s,.;:(]).*)$/i;
 const isFailedField = (f) => /^(?:FAILED|KALDI|NOT PASSED|GEÇMEDI|GECMEDI)\b/.test(f);
@@ -234,24 +236,24 @@ function coldReads(msg) {
     const lang = (line.slice(0, colon).match(/\(([^)]*)\)/) || [])[1] || null;
     const rest = line.slice(colon + 1).replace(/\s+/g, ' ').trim();
     // Quotes and end marks are trimmed: with -m "...", the last field may carry the closing quote.
-    const fields = rest.split(',').filter((f) => f.trim()).map((f) => upper(f.replace(/^[\s"'`.;]+|[\s"'`.;]+$/g, '')));
+    const fields = rest.replace(/(?<=[^\s,])[\s,]+$/, '').split(',').map((f) => upper(f.replace(/^[\s"'`.;]+|[\s"'`.;]+$/g, '')));
     const score = (rest.match(/(?:^|[\s,(])(\d{1,3})\s*\/\s*50\b/) || [])[1];
     const read = { line, lang, state: 'legacy', score: score === undefined ? null : Number(score), why: null };
     if (/^(none|yok)\b/i.test(rest)) read.state = 'none';
-    else if (PLACEHOLDER.test(rest) || fields.some((f) => EMPTY_FIELD.test(f))) { read.state = 'failed'; read.why = 'it is a placeholder, not a result'; }
+    else if (PLACEHOLDER.test(rest) || fields.some(isEmpty)) { read.state = 'failed'; read.why = 'it is a placeholder, not a result'; }
     else if (read.score !== null && (read.score < 1 || read.score > 50)) { read.state = 'failed'; read.why = `${read.score}/50 is not a score out of 50`; }
     else if (fields.some(isFailedField)) { read.state = 'failed'; read.why = 'it says FAILED'; }
     else if (fields.some(isPassedField)) {
       read.state = 'passed';
       if (read.score === null) { read.state = 'failed'; read.why = 'it says PASSED but has no score'; }
       else if (read.score < PASS_SCORE) { read.state = 'failed'; read.why = `it says PASSED, but ${read.score}/50 is under ${PASS_SCORE}/50`; }
-    }
+    } else if (read.score !== null && read.score < PASS_SCORE) { read.state = 'failed'; read.why = `${read.score}/50 is under ${PASS_SCORE}/50`; }
     reads.push(read);
   }
   return reads;
 }
 
-// The Cold read lines that hold the commit: FAILED, or PASSED with a score under 35/50.
+// The Cold read lines that hold the commit: FAILED, unfinished, or a score under 35/50.
 const failedReads = (msg) => coldReads(msg).filter((r) => r.state === 'failed');
 
 // Why a commit is held, for telemetry: a FAILED cold read counts as a cold_read problem.
@@ -594,18 +596,25 @@ function parseGitCommand(cmdObj, baseCwd) {
   return { subcmd: tokens[i], args: tokens.slice(i + 1), cmdCwd, heredoc };
 }
 
+const COMMIT_VAL_OPTS = new Set(['--author', '--date', '--cleanup', '--fixup', '--squash', '--trailer', '--template', '--reuse-message', '--reedit-message', '--pathspec-from-file']);
+
 function commitDetails(gitCmd, rawCmd) {
   const { args, cmdCwd, heredoc } = gitCmd;
   let fileArg = null;
   const messages = [];
   let hasMessageFlag = false;
   let hasAllFlag = false;
+  let amend = false;
+  const paths = [];
   let endOpts = false;
   for (let i = 0; i < args.length; i++) {
     const t = args[i];
     if (!endOpts && t === '--') { endOpts = true; continue; }
-    if (endOpts || !t.startsWith('-') || t === '-') continue;
-    if (t === '-F' || t === '--file') {
+    if (/^\d*[<>]/.test(t)) { if (/^\d*[<>]+$/.test(t)) i++; continue; } // a shell redirect and its target
+    if (endOpts || !t.startsWith('-') || t === '-') { paths.push(t); continue; }
+    if (t === '--amend') amend = true;
+    else if (COMMIT_VAL_OPTS.has(t) || /^-[a-zA-Z]*[Cct]$/.test(t)) i++;
+    else if (t === '-F' || t === '--file') {
       if (i + 1 < args.length) fileArg = args[++i];
     } else if (t.startsWith('--file=')) {
       fileArg = t.slice(7);
@@ -637,7 +646,7 @@ function commitDetails(gitCmd, rawCmd) {
   } else if (hasMessageFlag) {
     msg = messages.join('\n\n');
   }
-  return { msg, hasAllFlag };
+  return { msg, hasAllFlag, amend, paths };
 }
 
 function addUntrackedFiles(addCmd) {
@@ -735,7 +744,7 @@ function onCommit(input) {
   let skipMessage = null;
   let anyChecked = false;
   for (const cc of commitCmds) {
-    const { msg, hasAllFlag } = commitDetails(cc, cmd);
+    const { msg, hasAllFlag, amend, paths } = commitDetails(cc, cmd);
     if (msg === null) continue; // editor commit
     anyChecked = true;
     const kind = missingKind(msg);
@@ -744,12 +753,14 @@ function onCommit(input) {
     const root = repoRoot(commitCwd);
     const lists = [stagedFiles(commitCwd)];
     if (hasAllFlag || addCmds.length) lists.push(gitFiles(commitCwd, ['diff', '--name-only', '-z']), ...addCmds.map(addUntrackedFiles));
+    else if (paths.length) lists.push(gitFiles(commitCwd, ['diff', '--name-only', '-z', '--', ...paths]));
+    if (amend) lists.push(gitFiles(commitCwd, ['show', '--format=', '--name-only', '-z', 'HEAD']));
     // Outside a repository git refuses the commit itself.
     if (lists.includes(null) && git(commitCwd, ['rev-parse', '--git-dir'])) {
       return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: STAGED_ERROR } };
     }
     const files = lists.flatMap((list) => list || []);
-    if (hasAllFlag || addCmds.length) {
+    if (hasAllFlag || addCmds.length || paths.length) {
       for (const wf of shellWrites(cmd)) {
         const rel = path.relative(root, path.resolve(commitCwd, wf)).replace(/\\/g, '/');
         files.push(rel && !rel.startsWith('..') ? rel : wf);

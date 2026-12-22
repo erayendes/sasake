@@ -17,13 +17,13 @@ _DISCOUNT = r"\d+(?:[.,]\d+)?\s?%\s?(?:off|indirim)\b|%\s?\d+(?:[.,]\d+)?\s?indi
 
 # A rank or a download count the listing cannot prove. Each form must name the app, so that
 # "the most downloaded songs" or "top tips" in a description stay unmarked.
-# "#1" is a rank at the start of a sentence or after one of these words. After any other word it is a number: "Step #1".
-_BEFORE_RANK = (
-    r"(?:^\s*|[.!?,;(\"“–—-]\s*|\b(?:the|a|your|our|is|are|was|now|still|rated|ranked|voted|named|as|at|and|reached|hit|new)\s+"
-    r"|['’]\w+\s+|\b\w+n[ıiuü]n\s+)"
-)
+# "#1" is a rank, except where it numbers a thing ("Step #1", "#1: Pick a photo") or belongs to a list ("#2 and #1").
+_NUMBERED = ("step", "issue", "rule", "tip", "reason", "question", "player", "bug", "ticket", "task", "lesson", "chapter", "level", "round",
+             "adım", "kural", "hata", "soru", "ipucu", "neden", "oyuncu", "görev", "ders", "bölüm", "seviye", "tur",
+             r"#\d,", r"#\d and", r"#\d, and", r"#\d ve", r"#\d &")
 _RANKING = (
-    _BEFORE_RANK + r"#1\b(?!\s*[:)])|\b(?:best app|en iyi uygulama)\b"
+    r"(?<![\w#])" + "".join(rf"(?<!{word}\s)" for word in _NUMBERED)
+    + r"#1\b(?!\s*[:)]|,?\s*(?:and|ve|&)?\s*#\d)|\b(?:best app|en iyi uygulama)\b"
     r"|\b(?:top[- ]rated|most[- ]downloaded|number[- ]one)\s+(?:\w+\s+)?apps?\b"
     r"|\ben\s+çok\s+indirilen\s+(?:\w+\s+)?uygulama|\b(?:bir|1)\s+numaralı\s+(?:\w+\s+)?uygulama"
 )

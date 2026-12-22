@@ -202,7 +202,7 @@ User-facing files: `README*`, `CHANGELOG*`, release notes, What's New, `fastlane
 | [pre-commit](https://pre-commit.com) | - | commit gate and sentence scan | `.pre-commit-config.yaml`, see below |
 | Any MCP client | five tools | commit gate through git | `npx -y sasake mcp`, see below |
 
-`npx sasake git-hook` adds a git `commit-msg` hook, so the commit gate works whoever writes the commit. `npx sasake where` shows where the skill is installed; `npx sasake uninstall` removes it.
+`npx sasake git-hook` adds a git `commit-msg` hook, so the commit gate works whoever writes the commit. On `git commit --amend`, this hook checks only newly staged files. `npx sasake where` shows where the skill is installed; `npx sasake uninstall` removes it.
 
 The word check needs [uv](https://docs.astral.sh/uv/). The hooks need Node.js.
 

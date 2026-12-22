@@ -208,3 +208,44 @@ test('the agent gate also holds a commit when git cannot list unstaged or new fi
     }
   } finally { process.env.PATH = PATH; r.done(); }
 });
+
+// From the third review of 1.0.0 (the same three models).
+test('an empty or unfinished Cold read field fails wherever it stands', () => {
+  for (const line of ['Sam, 1 round, , 20/50', ',', 'Sam, 1 round, TODO: fill in', 'Sam, 1 round, 20/50']) {
+    assert.strictEqual(coldReads(`Cold read (en): ${line}`)[0].state, 'failed', line);
+  }
+});
+
+test('a trailer in any letter case is not evidence, and an arrow always is', () => {
+  const r = repo();
+  r.stage('README.md', 'Hello\n');
+  for (const line of ['Co-Authored-By: A <a@example.org>', 'Co-authored-by: A <a@example.org>', 'TODO: see #42']) {
+    assert.match(r.gate(`docs\n\n${READ}\nWord choice (en):\n${line}\n`) || '', /no "Word choice/, line);
+  }
+  assert.strictEqual(r.gate(`docs\n\n${READ}\nWord choice (en):\nstand-by: 2.9 → standby: 3.5\n`), null);
+  r.done();
+});
+
+test('the agent gate sees the files of --amend and of a commit with paths', () => {
+  const { run } = require('../hooks/sasake.js');
+  const r = repo();
+  const held = (command) => {
+    const res = run('commit', JSON.stringify({ cwd: r.dir, tool_input: { command } }));
+    return Boolean(res && res.hookSpecificOutput);
+  };
+  r.stage('README.md', 'Hello\n');
+  r.stage('a.js', '1\n');
+  r.g('commit', '-q', '--no-verify', '-m', 'first');
+  assert.strictEqual(held('git commit --amend -m docs'), true);
+  assert.strictEqual(held('git commit -m empty --allow-empty'), false);
+  fs.writeFileSync(path.join(r.dir, 'README.md'), 'Hi\n');
+  fs.writeFileSync(path.join(r.dir, 'a.js'), '2\n');
+  for (const command of ['git commit -m docs README.md', 'git commit README.md -m docs', 'git commit -m docs -- README.md', 'git commit -m docs .']) {
+    assert.strictEqual(held(command), true, command);
+  }
+  for (const command of ['git commit -m code a.js', 'git commit --author "A <a@example.org>" -m code a.js', 'git commit -m code']) {
+    assert.strictEqual(held(command), false, command);
+  }
+  assert.strictEqual(held("cat > t.txt <<'EOF'\ngit commit -am \"docs\"\nEOF"), false, 'a command inside a file is only text');
+  r.done();
+});
