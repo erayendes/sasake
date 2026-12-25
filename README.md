@@ -33,7 +33,8 @@ README.md: negation list: No setup, no waiting.
 
 - **Picks words people know.** It compares each key word by how common it is, how Wikipedia uses it today, and what people type into search engines and app stores. This works in any language that has the data.
 - **Rewrites stiff sentences.** The scan has its own rules for English and Turkish. The agent rewrites the whole sentence and keeps its meaning, instead of swapping out one word.
-- **Keeps the facts.** `--compare` reports an error if a rewrite adds a number, date, name or link that was not in the original.
+- **Keeps the facts.** `--compare` reports an error if a rewrite adds a number, date, name or link that was not in the original. It warns when a quote changes. Add `--changes` to see each sentence before and after.
+- **Sounds like you.** Give the agent text you wrote and it keeps a note on your style. `--voice` shows how a draft differs from your own writing. If your text plays with words, the agent waits for your approval before writing versions in other languages, and looks for wordplay that works in each one.
 - **Gets a second opinion.** Another agent that never saw the draft reads the final text as a user would, and scores it out of 50.
 - **Fits the store.** It checks App Store and Google Play text against the length limit of each field.
 - **Shows its work.** The commit says which word won and why. If that evidence is missing, the commit gate stops the commit.
@@ -71,7 +72,9 @@ sasake sends anonymous usage events to Google Analytics. It never sends your tex
 Bir ajan sürüm notu, mağaza açıklaması, README ya da uygulama metni yazarken kelimeleri çoğu zaman kulağa nasıl geldiklerine göre seçer. sasake, ajanın her önemli kelimeyi o dildeki gerçek kullanımla karşılaştırmasını ve insanların en çok kullandığı biçimi seçmesini sağlar. Kelimenin seçilme nedeni commit'e yazılır.
 
 - Kelimenin ne kadar yaygın olduğuna, Vikipedi'deki kullanımına, arama ve mağaza önerilerine, Türkçede ayrıca TDK sözlüğüne bakar.
-- Çeviri gibi duran ya da yapay gelen cümleleri gösterir. Ajan bu cümleleri anlamından yola çıkarak baştan yazar.
+- Çeviri gibi duran ya da yapay gelen cümleleri gösterir. Ajan her birini anlamından yola çıkarak baştan yazar.
+- Yeni metni eskisiyle karşılaştırır. Metne sayı, tarih ya da ad eklenmişse bunu hata sayar, bir alıntı değişmişse uyarır.
+- Kelime oyunlarınızı korur. Siz metni onaylamadan başka dile geçmez, sonra her dilde doğal duran bir karşılık arar.
 - Taslağı hiç görmemiş ikinci bir ajan son metni bir kullanıcı gibi okur ve 50 üzerinden puanlar.
 - Kanıt eksikse commit durdurulur.
 

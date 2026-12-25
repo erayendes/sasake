@@ -4,7 +4,7 @@
 |---|---|
 | [Install](install.md) | Agents, editors, MCP clients, the GitHub Action and pre-commit |
 | [Checking words](words.md) | What each column means, where the numbers come from, and their limits |
-| [Checking sentences](sentences.md) | The scan, fixes, the cold read, comparing two versions, and test results |
+| [Checking sentences](sentences.md) | The scan, fixes, your voice and wordplay, the cold read, comparing two versions, and test results |
 | [Hooks and the commit gate](commit-gate.md) | What each hook does, what a commit message needs, and how to copy the evidence into a changelog |
 | [Settings](settings.md) | `.sasake.json`, rule packs, your project's glossary, and what stays the same through 1.x |
 | [Telemetry](telemetry.md) | What sasake sends, what it never sends, and how to turn it off |
