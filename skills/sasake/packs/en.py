@@ -7,6 +7,7 @@ DESCRIPTION = "Flag common English sentence patterns and stock phrases."
 
 # Where a sentence starts: the start of the text, or after . ! ? : and a space.
 _START = r"(?:^|[.!?:]\s+)"
+_END = r"(?=[.!?…]|\s*$)"
 # Intensifiers and buzz adjectives that pile up in machine-written copy.
 _INTENS = r"(?:very|really|truly|incredibly|extremely|highly|super|remarkably|exceptionally|absolutely|deeply|insanely|blazingly)"
 _BUZZ = (r"(?:robust|scalable|seamless|powerful|intuitive|flexible|efficient|reliable|performant|secure|modern|elegant"
@@ -15,6 +16,9 @@ _BUZZ = (r"(?:robust|scalable|seamless|powerful|intuitive|flexible|efficient|rel
 _NOT_PARTICIPLE = r"(?:need|speed|feed|seed|bleed|breed|embed|exceed|proceed|succeed|indeed|shed|hundred|naked|wicked|sacred|kindred|red|bed|wed|led)"
 _IRREGULAR = (r"(?:written|made|done|given|taken|shown|known|seen|built|sent|found|kept|held|left|lost|paid|bought|brought"
               r"|caught|chosen|driven|forgotten|frozen|hidden|broken|spoken|stolen|thrown|drawn|grown|sold|told|meant|run|set)")
+# Short noun phrases. Skip "no one called", "no matter what" and status messages like "No files found".
+_NO_ITEM = (r"no(?!\s+(?:one|matter)\s)\s+\w[\w'’-]*"
+            r"(?:\s+(?!" + _IRREGULAR + r"\b)\w[\w'’-]*)?")
 # Words that open a condition or a reason: "If the app is not open, it is safe" states a case, not a contrast.
 _COND = r"(?:if|when|whenever|unless|once|because|since|while|although|though|until|whether)"
 
@@ -30,9 +34,14 @@ SHAPES = [
      r"|\b(?:isn['’]t|is not)\s+the\s+problem[.,]\s+\S[^.?!]{0,50}\bis\b"
      r"|\bstops?\s+being\b[^.?!,]{1,40}\band\s+starts?\s+being\b",
      "contrast", "ban"),
+    (r"\w,\s+not(?!\s+(?:just|only|merely)\b)(?:\s+\w[\w'’-]*){1,5}" + _END, "contrast", "cap"),
     (r"(\b(no|without|zero)\b[^.?!]*){2}"
-     r"|" + _START + r"(?:it\s+(?:was|is)n['’]t\s+\S|not\s+(?:a|an|the)\s+\S)[^.?!]{1,45}[.!?,]\s*(?:it\s+(?:was|is)n['’]t|not)\s+\S",
+     r"|" + _START + r"(?:it\s+(?:was|is)n['’]t\s+\S|not\s+(?:a|an|the)\s+\S)[^.?!]{1,45}[.!?,]\s*(?:it\s+(?:was|is)n['’]t|not)\s+\S"
+     r"|" + _START + _NO_ITEM + r"[.!]\s+" + _NO_ITEM + _END,
      "negation list", "ban"),
+    # Skip conditions and claims that already form a negation list with the tail.
+    (_START + r"(?!" + _COND + r"\b)(?=\w)(?![^.?!,;:]*\b(?:no|without|zero)\b)[^.?!,;:]+,\s+" + _NO_ITEM + _END,
+     "short negative tail", "cap"),
     # A full claim followed by a comma and a shallow -ing commentary or benefit tail.
     (r",\s+(?:highlighting|underscoring|symbolizing|showcasing|demonstrating|emphasizing|illustrating|fostering"
      r"|ensuring\s+(?:that\s+)?(?:you|your|every|all|no|nothing)"
@@ -204,6 +213,9 @@ EXAMPLES = {
     "contrast": {
         "hit": [
             "It is not just an app, it is a guide.",
+            "Not artificial disguise, but honest assistance.",
+            "Honest assistance, not artificial disguise.",
+            "Use the app password, not your account password.",
             "Orbit doesn't just deploy your app; it monitors it too.",
             "This doesn't mean you lose your data. It means it moves to the cloud.",
             "Not because it's hard. Because nobody has time.",
@@ -212,6 +224,8 @@ EXAMPLES = {
         ],
         "miss": [
             "Open Settings to turn on alerts.",
+            "The app does not store your password.",
+            "Use the app password, not the account password, when prompted.",
             "If the app is not open, it is safe to update.",
             "If you do not see the file, it's in the Trash.",
             "We didn't lose the backups; we rotated the keys.",
@@ -221,11 +235,35 @@ EXAMPLES = {
     "negation list": {
         "hit": [
             "No ads, no tracking, no fuss.",
+            "No ads, no tracking.",
+            "No detector promises. No invented details.",
+            "No one-time fees. No subscriptions.",
+            "Try it today. No setup. No hidden fees.",
             "Not a library. Not a framework. A compiler."
         ],
         "miss": [
             "The app shows no ads.",
+            "No ads. You pay no fees.",
+            "No one called. No one answered.",
+            "No files found. No changes made.",
+            "No ads. Your data stays local. No tracking.",
+            "No files were moved. No changes were saved.",
             "Do not delete the folder, and do not rename it."
+        ]
+    },
+    "short negative tail": {
+        "hit": [
+            "The options come from the selected item, no guessing.",
+            "We pick the folder, no extra steps."
+        ],
+        "miss": [
+            "No ads, no tracking.",
+            "We show no ads, no pop-ups.",
+            "The app shows no ads.",
+            "If you cancel, no refunds.",
+            "If sync fails, no files are deleted.",
+            "Just press Save, no matter what.",
+            "The app picks the folder, no matter which file you open."
         ]
     },
     "trailing pile-on": {

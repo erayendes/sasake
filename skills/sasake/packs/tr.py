@@ -11,6 +11,8 @@ DESCRIPTION = "Flag common Turkish sentence patterns, stock phrases and unambigu
 
 _START = r"(?:^|(?<=[.!?:]\s))"
 _END = r"(?=[.!?…]|\s*$)"
+_YOK_ITEM = r"(?:\w[\w'’-]*\s+){1,2}yok"
+_COMMA_CONJ = r"(?:ve|veya|yahut|ama|fakat|lakin|ya\s+da)"
 _BUZZ = r"(?:hızlı|güçlü|kolay|güvenli|sezgisel|yenilikçi|akıllı|esnek|modern|şık|pratik)"
 
 _DE_PRONOUNS = {
@@ -231,7 +233,10 @@ SHAPES = [
     # "X değil, Y", unless Y is an instruction ("Şifre doğru değil, tekrar deneyin."): a polite imperative at the
     # end of the clause and no "bir" before it.
     (r"\bdeğil(dir)?,\s*(?=[^.?!…\n]*\bbir\b|(?![^.?!…\n]*?\b(?!için\b)\w+[ıiuü]n\s*(?:[.?!…\n]|$)))\w|\b(sadece|yalnızca)\b[^.?!]*\bdeğil\b", "contrast", "ban"),
-    (r"(\b(yok|olmadan)\b[^.?!]*){2}|(\w+s[ıiuü]z\b[^.?!]*){2}", "negation list", "ban"),
+    # Don't count the same comma twice. re.I would also match dotless ı and I in "değil".
+    (r"\w,\s+(?!" + _COMMA_CONJ + r"\b)(?:\w[\w'’-]*\s+){1,5}değ(?-i:[iİ])l" + _END, "contrast", "cap"),
+    (r"(\b(yok|olmadan)\b[^.?!]*){2}|(\w+s[ıiuü]z\b[^.?!]*){2}"
+     r"|" + _START + _YOK_ITEM + r"[.!]\s+" + _YOK_ITEM + _END, "negation list", "ban"),
     (r"\b(?:sadece|yalnızca)\b[^.!?,;]{1,80}\b\w+(?:makla|mekle)\s+kalma(?:z(?:sınız)?|yıp|d[ıi](?:[km]|n[ıi]z)?|mış(?:tır)?|[ıi]yor(?:uz)?|maktadır|yacağ[ıi]z|yacak)\b",
      "paired benefits", "ban"),
     (_START + r"(?:en\s+güzel\s+yanı|en\s+iyisi|işin\s+sırrı|mesele)(?:\s+şu(?:rada)?)?\s*:", "colon reveal", "ban"),
@@ -298,7 +303,7 @@ SHAPES = [
     (r"\bkim\s+\w+[dt][ıiuü],\s+kim\s+\w+[dt][ıiuü]\s+gör(?:ün|ebilirsiniz)\b", "uninflected question", "cap"),
     (r"\b(?:WhatsApp['’]ta\s+gönderin|(?:X|Instagram|Facebook)\s+üzerinde\s+paylaşın)\b",
      "translated sharing instruction", "cap"),
-    (r"\w,\s+(?:ve|veya|yahut|ama|fakat|lakin|ya\s+da)(?=\s+\w)|\b(?:ve|veya|yahut),\s+\w",
+    (r"\w,\s+" + _COMMA_CONJ + r"(?=\s+\w)|\b(?:ve|veya|yahut),\s+\w",
      "comma by conjunction", "cap"),
     (r"(?<!\w)%\d+\.\d{1,2}\b(?!\.\d)", "decimal point in percent", "cap"),
     (r"(?<![:\d])\b(?:[01]?\d|2[0-3]):[0-5]\d\b(?![:\d])"
@@ -412,19 +417,31 @@ PHRASES = [
 EXAMPLES = {
     "contrast": {
         "hit": [
-            "Sadece bir uygulama değil, aynı zamanda bir rehber."
+            "Sadece bir uygulama değil, aynı zamanda bir rehber.",
+            "Dürüst yardım, yapay gizleme değil.",
+            "İZİN, ISRAR DEĞİL."
         ],
         "miss": [
             "Ayarlardan bildirimleri açabilirsiniz.",
-            "Şifre doğru değil, tekrar deneyin."
+            "Şifre doğru değil, tekrar deneyin.",
+            "Yükleme yavaş, ama durmuş değil.",
+            "Bağlantı zorunlu değil.",
+            "İZİN, ISRAR DEĞIL.",
+            "Kod geçersiz, süre dolmuş değilse tekrar deneyin."
         ]
     },
     "negation list": {
         "hit": [
-            "Reklam yok, takip yok, kurulum yok."
+            "Reklam yok, takip yok, kurulum yok.",
+            "Reklam yok, abonelik yok.",
+            "Reklam yok. Abonelik yok.",
+            "Hemen başlayın. İndirme yok. Ek ücret yok."
         ],
         "miss": [
-            "Uygulamada reklam yok."
+            "Uygulamada reklam yok.",
+            "Reklam yok. Abonelik yoksa kaydolun.",
+            "Reklam yok. Bilgileriniz sizde kalır. Abonelik yok.",
+            "Bu klasörde hiç dosya yok. Sunucuda yeterli boş alan yok."
         ]
     },
     "paired benefits": {

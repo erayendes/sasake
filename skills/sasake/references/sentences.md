@@ -18,7 +18,9 @@ The word check measures one word at a time. A sentence made of common words can 
 | Pattern | Shape (en / tr) | Kind | Fix |
 |---|---|---|---|
 | Contrast reveal | not X, but Y; not just X / X değil, Y; sadece X değil, aynı zamanda Y | Ban | Say Y with its reason |
-| Negation list | no X, no Y / X yok, Y yok; -sız, -sız | Ban (one absence next to the button is fine) | Say what happens |
+| Contrast, not last | Y, not X / Y, X değil | Cap | Say Y; keep X only when it prevents a mistake |
+| Negation list | no X, no Y; No X. No Y. / X yok, Y yok; X yok. Y yok.; -sız, -sız | Ban (one absence next to the button is fine) | Say what happens |
+| Short negative tail | a full claim, a comma, then no X: the app picks the folder, no guessing | Cap | End at the claim; keep the tail when it adds a fact |
 | Trailing pile-on | a full claim, a comma, then an -ing clause or more benefits / …, …arak | Ban | End at the claim; a new fact gets its own sentence |
 | Question, then answer | The result? … / Sonuç mu? … | Ban (FAQ questions are fine) | Keep only the answer |
 | Colon reveal | The best part: … / En güzeli: … | Ban | Write a plain sentence |
