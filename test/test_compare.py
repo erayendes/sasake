@@ -138,6 +138,175 @@ class CompareCLI(unittest.TestCase):
                     {"severity": "warning", "kind": "dropped number", "value": "5"},
                 ]})
 
+    def test_changes_follow_findings_and_keep_exit_codes(self):
+        old, new = "Wait.", "Wait 30 days."
+        error = "error: added number 30\n"
+        original = '{"version": 1, "findings": [{"severity": "error", "kind": "added number", "value": "30"}]}\n'
+        self.assertEqual(self.rewrite("en", old, new, code=1), error)
+        self.assertEqual(self.rewrite("en", old, new, "--format", "json", code=1), original)
+        self.assertEqual(self.rewrite("en", old, new, "--changes", code=1),
+                         error + "new:1\n  old: Wait.\n  new: Wait 30 days.\n  why: -\n")
+        data = json.loads(self.rewrite("en", old, new, "--changes", "--format", "json", code=1))
+        self.assertEqual(data, {**json.loads(original), "changes": [
+            {"line": 1, "old": old, "new": new, "why": []},
+        ]})
+
+    def test_changes_show_each_rewrite_and_its_own_scan_labels(self):
+        old = "The app is not just a timer, but a game changer. Utilize it to track time."
+        new = "The app shows the time. Use it to track time."
+        self.assertEqual(self.rewrite(None, old, new, "--changes"), (
+            "warning: negation lost (not)\n"
+            "new:1\n  old: The app is not just a timer, but a game changer.\n"
+            "  new: The app shows the time.\n  why: contrast; stock phrase: game changer\n"
+            "new:1\n  old: Utilize it to track time.\n"
+            "  new: Use it to track time.\n  why: stock phrase: utilize (try: use)\n"
+        ))
+
+    def test_changes_only_explain_marks_that_disappeared(self):
+        for lang, old, new, why in [
+            ("en", "Just click—here.", "Just click here.", ["dash"]),
+            ("en", "Open the file.", "Open the file—now.", []),
+            ("en", "Save—now.", "Save a copy—now.", []),
+            ("en", "Just open the menu.", "Open the menu.", []),
+            ("tr", "Sadece bir uygulama değil, aynı zamanda bir rehber.", "İlk adımı gösterir.", ["contrast"]),
+            ("tr", "İlk dosyayı seçin.", "İlk dosyayı açın.", []),
+        ]:
+            with self.subTest(old=old):
+                data = json.loads(self.rewrite(lang, old, new, "--format", "json", "--changes"))
+                self.assertEqual(data["changes"], [{"line": 1, "old": old, "new": new, "why": why}])
+
+    def test_changes_skip_unchanged_and_moved_sentences_but_count_copies(self):
+        for lang, old, new in [
+            ("en", "", ""),
+            ("en", "Read this. Save.", "Read this. Save."),
+            ("en", "Wait. Save. Wait.", "Wait. Wait. Save."),
+            ("tr", "İşi bitirin. Işığı kapatın.", "Işığı kapatın.\n\nİşi bitirin."),
+        ]:
+            with self.subTest(old=old):
+                self.assertEqual(self.rewrite(lang, old, new, "--changes"), "")
+                self.assertEqual(json.loads(self.rewrite(lang, old, new, "--changes", "--format", "json")),
+                                 {"version": 1, "findings": [], "changes": []})
+        data = json.loads(self.rewrite("en", "Save. Wait.", "Wait. Save.\nSave.", "--changes", "--format", "json"))
+        self.assertEqual(data["changes"], [{"line": 2, "old": "", "new": "Save.", "why": []}])
+
+    def test_changes_do_not_rewrite_identical_neighbors_of_an_insertion(self):
+        before = "Wait. Wait. Wait."
+        after = "Wait.\nSave.\nWait. Wait."
+        data = json.loads(self.rewrite("en", before, after, "--changes", "--format", "json"))
+        self.assertEqual(data["changes"], [{"line": 2, "old": "", "new": "Save.", "why": []}])
+
+    def test_changes_keep_additions_and_removals_separate(self):
+        old = "Open it. Click—here. Save."
+        new = "Open it.\n\nSave.\nClose it."
+        data = json.loads(self.rewrite("en", old, new, "--changes", "--format", "json"))
+        self.assertEqual(data["changes"], [
+            {"line": 3, "old": "Click—here.", "new": "", "why": ["dash"]},
+            {"line": 4, "old": "", "new": "Close it.", "why": []},
+        ])
+        for old, new in [("Kaydet.", ""), ("", "Kaydet.")]:
+            with self.subTest(old=old):
+                data = json.loads(self.rewrite("tr", old, new, "--changes", "--format", "json"))
+                self.assertEqual(data["changes"], [{"line": 1, "old": old, "new": new, "why": []}])
+
+    def test_changes_group_splits_and_merges(self):
+        one = "Open the file and save a copy."
+        two = "Open the file. Save a copy."
+        for old, new in [(one, two), (two, one)]:
+            with self.subTest(old=old):
+                for tail in ("", " Wait."):
+                    data = json.loads(self.rewrite("en", old + tail, new + ("\nStop." if tail else ""),
+                                                   "--changes", "--format", "json"))
+                    expected = [{"line": 1, "old": old, "new": new, "why": []}]
+                    if tail:
+                        expected.append({"line": 2, "old": "Wait.", "new": "Stop.", "why": []})
+                    self.assertEqual(data["changes"], expected)
+
+    def test_changes_separate_an_addition_next_to_a_rewrite(self):
+        data = json.loads(self.rewrite("tr", "İlk dosyayı açın.", "Bekleyin.\nİlk dosyayı seçin.",
+                                       "--changes", "--format", "json"))
+        self.assertEqual(data["changes"], [
+            {"line": 1, "old": "", "new": "Bekleyin.", "why": []},
+            {"line": 2, "old": "İlk dosyayı açın.", "new": "İlk dosyayı seçin.", "why": []},
+        ])
+
+    def test_changes_separate_removals_and_splits_in_the_same_edit(self):
+        old = "Wait. Open the file and save a copy."
+        new = "\nOpen the file.\nSave a copy."
+        for before, after, expected in [
+            (old, new, [(2, "Wait.", ""), (2, "Open the file and save a copy.", "Open the file. Save a copy.")]),
+            (new, old, [(1, "", "Wait."), (1, "Open the file. Save a copy.", "Open the file and save a copy.")]),
+        ]:
+            with self.subTest(before=before):
+                data = json.loads(self.rewrite("en", before, after, "--changes", "--format", "json"))
+                self.assertEqual(data["changes"], [
+                    {"line": line, "old": a, "new": b, "why": []} for line, a, b in expected
+                ])
+
+    def test_changes_separate_a_trailing_removal_from_a_rewrite(self):
+        data = json.loads(self.rewrite("tr", "İşi başlatın. Bekleyin. Bitirin.", "İşi durdurun.\nBitirin.",
+                                       "--changes", "--format", "json"))
+        self.assertEqual(data["changes"], [
+            {"line": 1, "old": "İşi başlatın.", "new": "İşi durdurun.", "why": []},
+            {"line": 2, "old": "Bekleyin.", "new": "", "why": []},
+        ])
+
+    def test_changes_keep_moved_sentences_out_of_replacements(self):
+        old = "Save. Open the file. Wait. Close it."
+        new = "Read the file. Wait. Save.\nClose the file."
+        data = json.loads(self.rewrite("en", old, new, "--changes", "--format", "json"))
+        self.assertEqual(data["changes"], [
+            {"line": 1, "old": "Open the file.", "new": "Read the file.", "why": []},
+            {"line": 2, "old": "Close it.", "new": "Close the file.", "why": []},
+        ])
+
+    def test_changes_list_each_added_or_removed_sentence(self):
+        for old, new, added in [("Wait.", "Wait.\nRead.\nSave.", True),
+                                ("Wait.\nRead.\nSave.", "Wait.", False)]:
+            with self.subTest(old=old):
+                data = json.loads(self.rewrite("en", old, new, "--changes", "--format", "json"))
+                self.assertEqual(data["changes"], [
+                    {"line": line if added else 1, "old": "" if added else sentence,
+                     "new": sentence if added else "", "why": []}
+                    for line, sentence in enumerate(["Read.", "Save."], 2)
+                ])
+
+    def test_changes_keep_punctuation_and_new_source_lines(self):
+        old = "The fee is 3.5%. Run `echo hi. done` now. Ready?"
+        new = "\ufeffThe fee is 3.5%.\nTry `echo hi. done`\nlater.\nReady?"
+        data = json.loads(self.rewrite("en", old, new, "--changes", "--format", "json"))
+        self.assertEqual(data["changes"], [
+            {"line": 2, "old": "Run `echo hi. done` now.", "new": "Try `echo hi. done` later.", "why": []},
+        ])
+
+    def test_changes_count_source_lines_before_decoding_json(self):
+        old = json.dumps({"text": "Wait.\nRead."}, indent=2)
+        new = json.dumps({"text": "Wait.\nSave."}, indent=2)
+        data = json.loads(self.rewrite("en", old, new, "--changes", "--format", "json"))
+        self.assertEqual(data["changes"], [{"line": 2, "old": "Read.", "new": "Save.", "why": []}])
+
+    def test_changed_quotes_are_warnings_with_or_without_changes(self):
+        for lang, lead, old, new in [
+            ("en", "One user wrote: ", '"This saves me an hour every day."', '"This app helps me save time daily."'),
+            ("tr", "Bir kullanıcı şöyle yazdı: ", "“Her gün bana bir saat kazandırıyor.”", "“Her gün zamandan kazanıyorum.”"),
+        ]:
+            with self.subTest(lang=lang):
+                value = f"{old[1:-1]} -> {new[1:-1]}"
+                self.assertEqual(self.rewrite(lang, lead + old, lead + new), f"warning: quote changed {value}\n")
+                data = json.loads(self.rewrite(lang, lead + old, lead + new, "--format", "json", "--changes"))
+                self.assertEqual(data, {"version": 1, "findings": [
+                    {"severity": "warning", "kind": "quote changed", "value": value},
+                ], "changes": [{"line": 1, "old": lead + old, "new": lead + new, "why": []}]})
+
+    def test_adding_or_dropping_a_quote_is_only_a_warning(self):
+        for lang, lead, words in [
+            ("en", "She wrote: ", "This saves time every morning."),
+            ("tr", "Şöyle yazdı: ", "İlk işim dosyayı açmak."),
+        ]:
+            with self.subTest(lang=lang):
+                quoted = lead + "“" + words + "”"
+                self.assertEqual(self.rewrite(lang, lead, quoted), f"warning: added quote {words}\n")
+                self.assertEqual(self.rewrite(lang, quoted, lead), f"warning: dropped quote {words}\n")
+
     def test_meaning_changes_keep_the_json_contract_and_exit_codes(self):
         for lang, old, new, code, severity, kind in [
             ("en", "It loads in 50 ms.", "It loads in 50 seconds.", 1, "error", "unit changed"),
@@ -181,6 +350,76 @@ class CompareCLI(unittest.TestCase):
 
 
 class CompareMeaning(unittest.TestCase):
+    def test_quotes_ignore_delimiters_line_wraps_and_moves(self):
+        for lang, a, b in [
+            ("en", "It saves time every morning.", "I use it every day."),
+            ("tr", "Işığı her akşam kapatıyorum.", "İşim artık erken bitiyor."),
+        ]:
+            old = f'"{a}" “{b}”'
+            for new in [f'«{a}» „{b}“', f'“{b}”\n"{a}"', "> " + old, old.replace(" ", "\n", 1)]:
+                with self.subTest(new=new):
+                    self.assertEqual(check.compare(old, new, lang), [])
+            self.assertEqual(check.compare(old, old + f' "{b}"', lang),
+                             [{"severity": "warning", "kind": "added quote", "value": b}])
+
+    def test_quote_spacing_does_not_turn_the_first_word_into_a_name(self):
+        for lang, lead, words in [
+            ("en", "She wrote: ", "It works on my phone every day."),
+            ("tr", "Şöyle yazdı: ", "İşimi artık evden yapıyorum."),
+        ]:
+            with self.subTest(lang=lang):
+                self.assertEqual(check.compare(f'{lead}"{words}"', f"{lead}« {words} »", lang), [])
+                self.assertEqual(check.compare(lead, f"{lead}« {words} »", lang),
+                                 [{"severity": "warning", "kind": "added quote", "value": words}])
+
+    def test_quoted_labels_and_ordinary_text_are_not_quotes(self):
+        for lang, old, new in [
+            ("en", 'Click "Save".', 'Click "Submit".'),
+            ("tr", "Önce “Aç” düğmesine basın.", "Önce “Kaydet” düğmesine basın."),
+            ("en", 'Click "Get Started".', 'Click "Create Account".'),
+            ("tr", "“Şimdi Başla” düğmesi.", "“Hemen Başlat” düğmesi."),
+            ("en", 'Choose "Save a copy".', 'Choose "Save as draft".'),
+            ("tr", "“İşlemi geri al” seçeneği.", "“İşlemi iptal et” seçeneği."),
+            ("en", 'The "Save to my files" button.', 'The "Save to my folder" button.'),
+            ("tr", "“Tüm dosyaları geri getir” düğmesi.", "“Seçili dosyaları geri getir” düğmesi."),
+            ("en", 'The "Send my files now!" button.', 'The "Send my files today!" button.'),
+            ("tr", "“İlk dosyanı şimdi yükle!” alanına dokun.", "“İlk dosyanı hemen yükle!” alanına dokun."),
+            ("en", "A 5\" screen and a separate 7\" display.", "A 5\" screen with a second 7\" display."),
+            ("tr", "İşi bitirince ışığı kapatın.", "İşiniz bitince ışığı kapatın."),
+            ("en", json.dumps({"help": "Read the guide before you start."}),
+             json.dumps({"help": "Read the guide before you continue."})),
+        ]:
+            with self.subTest(old=old):
+                self.assertEqual(check.compare(old, new, lang), [])
+
+    def test_a_new_name_in_quotes_is_still_an_error(self):
+        for lang, old, new, name in [
+            ("en", "Share your notes.", 'Share your notes with "Slack".', "Slack"),
+            ("en", "Share your notes.", "Share your notes with “Google Drive”.", "Google Drive"),
+            ("tr", "Notları paylaşın.", "Notları “Slack” ile paylaşın.", "Slack"),
+        ]:
+            with self.subTest(new=new):
+                self.assertEqual(check.compare(old, new, lang),
+                                 [{"severity": "error", "kind": "added name", "value": name}])
+
+    def test_quotes_inside_code_do_not_count(self):
+        for template in ['`say "{}"`', '``echo ` "{}"``', '```text\n"{}"\n```', '~~~\n“{}”\n~~~',
+                         '    print("{}")', '<code>"{}"</code>']:
+            with self.subTest(template=template):
+                findings = check.compare(template.format("I use it every day."),
+                                         template.format("I use it every week."), "en")
+                self.assertFalse([f for f in findings if "quote" in f["kind"]])
+        self.assertEqual(check.compare('Type `"`. "I use it every day."', 'Type `"`. "I use it every week."', "en"),
+                         [{"severity": "warning", "kind": "quote changed",
+                           "value": "I use it every day. -> I use it every week."}])
+
+    def test_quotes_still_check_facts(self):
+        for new, kind in [('It takes 10 days.', "added number"), ('It works with Face ID.', "added name")]:
+            with self.subTest(new=new):
+                findings = check.compare('She said: "It takes a few days."', f'She said: "{new}"', "en")
+                self.assertEqual([(f["severity"], f["kind"]) for f in findings],
+                                 [("error", kind), ("warning", "quote changed")])
+
     def test_changes_to_the_same_quantity(self):
         for lang, old, new, severity, kind in [
             ("en", "You can add at most 10 files.", "You can add at least 10 files.", "error", "limit reversed"),

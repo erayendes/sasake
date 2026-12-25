@@ -115,6 +115,22 @@ class CheckCLI(unittest.TestCase):
             for key in ("path", "label", "text", "severity"):
                 self.assertIsInstance(finding[key], str)
 
+    def test_changes_requires_compare(self):
+        self.write("draft.md", "Save.")
+        for args in [(), ("--scan", "draft.md"), ("--readability", "draft.md"),
+                     ("--offline", "save"), ("--test-rule", "en"), ("--mcp",), ("--lsp",)]:
+            with self.subTest(args=args):
+                error = self.cli("--lang", "en", "--changes", *args, code=2).stderr
+                self.assertIn("--changes requires --compare OLD NEW", error)
+
+    def test_changes_use_project_rules_and_new_file_lines(self):
+        self.write(".sasake.json", json.dumps({"lang": "tr", "rules": [RULE]}))
+        self.write("old.md", "Dosyayı açın. Widget seçin.")
+        self.write("docs/new.md", "# Başlık\n\nDosyayı açın.\nPaneli seçin.")
+        out = self.cli("--changes", "--compare", "old.md", "docs/new.md")
+        self.assertIn("docs/new.md:4\n  old: Widget seçin.\n  new: Paneli seçin.\n  why: project term\n",
+                      out.stdout)
+
     def test_github_annotations(self):
         self.write("a.md", "\nJust click—here.")
         self.write("b.md", "Read this. " * 6)

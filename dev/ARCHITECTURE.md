@@ -6,7 +6,7 @@ sasake has two programs and one skill. The hooks and the CLI run on Node.js with
 |---|---|
 | `skills/sasake/SKILL.md` | The steps the agent follows. It points to `references/` for detail. |
 | `skills/sasake/references/` | Guides and examples the agent reads: sentences, UI copy, store fields, cold read, voice, packs |
-| `skills/sasake/scripts/check.py` | Every check: the word table, `--scan`, `--fix`, `--compare`, `--readability`, `--voice`, `--test-rule`, plus the MCP server (`--mcp`) and the language server (`--lsp`) |
+| `skills/sasake/scripts/check.py` | Every check: the word table, `--scan`, `--fix`, `--compare` (add `--changes` for sentence pairs), `--readability`, `--voice`, `--test-rule`, plus the MCP server (`--mcp`) and the language server (`--lsp`) |
 | `skills/sasake/packs/` | The scan rules, one file per language or text type, each with its own examples |
 | `hooks/sasake.js` | The agent hooks, the git `commit-msg` hook, the GitHub Action's gate and the pre-commit scan |
 | `hooks/hooks.json` | Tells Claude Code and Codex when to call `hooks/sasake.js` |

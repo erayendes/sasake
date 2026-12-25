@@ -43,8 +43,9 @@ file can set lang, store, glossary, packs, rules and skip globs. See references/
 
     uv run check.py --compare old.md new.md --lang en
 
---compare flags added or missing facts and changes in negation or modality.
+--compare flags added or missing facts and changes in quotes, negation or modality.
 It uses the project language or English by default. Choose --format text or json.
+Add --changes to see each rewritten sentence and the scan marks it lost.
 Added facts exit with status 1. Warnings alone exit with status 0.
 
     uv run check.py --readability old.md new.md --lang tr
@@ -563,7 +564,7 @@ def texts(path: str) -> list[Paragraph]:
     return _paragraphs(_read_text(Path(path)), Path(path).suffix.lower())
 
 
-def _paragraphs(raw: str, suffix: str = "") -> list[Paragraph]:
+def _paragraphs(raw: str, suffix: str = "", *, joiner: str = " ") -> list[Paragraph]:
     raw = raw.removeprefix("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
     if suffix in (".strings", ".po"):
         return list(_localized_values(raw, suffix))
@@ -574,7 +575,7 @@ def _paragraphs(raw: str, suffix: str = "") -> list[Paragraph]:
             line = line.strip()
             heading = prose and line.startswith("#")
             if lines and (not prose or heading or LIST_ITEM.match(line)):
-                out.append(Paragraph(" ".join(lines), start))
+                out.append(Paragraph(joiner.join(lines), start))
                 lines = []
             if heading:
                 out.append(Paragraph(line, number))
@@ -583,7 +584,7 @@ def _paragraphs(raw: str, suffix: str = "") -> list[Paragraph]:
                     start = number
                 lines.append(line)
         if lines:
-            out.append(Paragraph(" ".join(lines), start))
+            out.append(Paragraph(joiner.join(lines), start))
         return out
 
     number, pos = 1, 0
@@ -595,6 +596,7 @@ def _paragraphs(raw: str, suffix: str = "") -> list[Paragraph]:
 
 
 CODE_SPAN = r"(?<!`)(?P<ticks>`+)(?!`).+?(?<!`)(?P=ticks)(?!`)"
+SENTENCE_END = re.compile(r'[.!?…]+["”»)]*(?:\s+|$)')
 QUOTATION = r'"[^"]*"|“[^”]*”|«[^»]*»|„[^“”]*[“”]'
 EDIT_QUOTE = re.compile(r"(?<!\d)" + QUOTATION + r"|‘[^’]*’|(?<!\w)'[^'\n]*'(?!\w)")
 URL = r"(?i:https?://|www\.)[^\s<>`\"“”]+"
@@ -603,7 +605,7 @@ PROSE_WORD = re.compile(r"[^\W\d_]+(?:['’][^\W\d_]+)*")
 
 
 def _sentence_words(prose: str):
-    for sentence in re.split(r'[.!?…]+["”»)]*(?:\s+|$)', prose):
+    for sentence in SENTENCE_END.split(prose):
         if tokens := PROSE_WORD.findall(sentence):
             yield tokens
 
@@ -1338,8 +1340,11 @@ def scan_findings(path: str, paragraph: Paragraph | None, labels: dict):
                "severity": "warning" if level == "ban" else "notice"}
 
 
-def findings_json(findings: list[dict]) -> str:
-    return json.dumps({"version": 1, "findings": findings}, ensure_ascii=False)
+def findings_json(findings: list[dict], changes: list[dict] | None = None) -> str:
+    data = {"version": 1, "findings": findings}
+    if changes is not None:
+        data["changes"] = changes
+    return json.dumps(data, ensure_ascii=False)
 
 
 def scan(paths: list[str], lang: str, kind: str | None = None, *, output: str | None = None,
@@ -1450,12 +1455,32 @@ def _markers(word: str, lang: str, negations: Counter, modals: Counter) -> None:
             modals["zorunda"] += 1
 
 
+_COMPARE_QUOTE = re.compile(r"(?<!\d)(?:" + QUOTATION + ")")
+
+
+def _quote_label(match) -> bool:
+    """Short UI labels can use title case or end in an exclamation mark."""
+    if len(match[0].split()) >= 6:
+        return False
+    before = match.string[max(0, match.start() - 16):match.start()]
+    after = match.string[match.end():match.end() + 16]
+    return bool(re.search(r"\b(?:click|tap|press|select|choose)\s+$", before, re.I)
+                or re.match(r"\s+(?:button\b|field\b|option\b|düğme|buton|alanı|seçene[ğk])", after, re.I))
+
+
+def _is_quote(match) -> bool:
+    """Short, unpunctuated strings are often labels or names, not somebody's words."""
+    words = match[0][1:-1].split()
+    minimum = 4 if words and words[-1].endswith((".", "?", "!", "…")) else 6
+    return sum(bool(re.search(r"\w", word)) for word in words) >= minimum and not _quote_label(match)
+
+
 def _comparison_parts(text: str, lang: str):
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     facts, sentences = [], []
     negations, modals = Counter(), Counter()
     sentence_start = True
-    previous_end = start = 0
+    previous_end = start = label_end = 0
     numbers = []
     protected = False
     for match in _COMPARE_TOKEN.finditer(text + "\n"):
@@ -1484,6 +1509,17 @@ def _comparison_parts(text: str, lang: str):
             sentence_start = match[0].endswith((".", "!", "?", "…"))
         elif kind == "word":
             _markers(value, lang, negations, modals)
+            # A quotation or button label can start with a capital mid-sentence.
+            pos = match.start()
+            while pos and text[pos - 1].isspace():
+                pos -= 1
+            if pos and (quote := _COMPARE_QUOTE.match(text, pos - 1)):
+                if _quote_label(quote):
+                    label_end = quote.end()
+                elif _is_quote(quote):
+                    initial = True
+            if match.start() < label_end:
+                initial = True
             if lang == "tr":
                 value = re.split("['’]", value)[0]
             if lang == "en" and value.replace("’", "'") in ("I", "I'll", "I'm", "I've", "I'd"):
@@ -1775,6 +1811,27 @@ def _comparison_text(text: str) -> tuple[str, Counter]:
     return text, counts
 
 
+def _quotes(text: str):
+    if not any(mark in text for mark in '"“«„'):
+        return
+    # Read JSON values as prose. Neither the JSON delimiters nor code examples are quotes.
+    for paragraph in _paragraphs(re.sub(r"(?m)^ {0,3}> ?", "", text)):
+        for match in _COMPARE_QUOTE.finditer(_paste_prose(paragraph)):
+            if _is_quote(match):
+                yield " ".join(match[0][1:-1].split())
+
+
+def _quote_changes(old: str, new: str):
+    before, after = Counter(_quotes(old)), Counter(_quotes(new))
+    lost, added = before - after, after - before
+    if lost.total() == added.total() == 1:
+        yield {"severity": "warning", "kind": "quote changed", "value": f"{next(iter(lost))} -> {next(iter(added))}"}
+    else:
+        for kind, quotes in (("added quote", added), ("dropped quote", lost)):
+            for value in quotes.elements():
+                yield {"severity": "warning", "kind": kind, "value": value}
+
+
 def compare(old: str, new: str, lang: str) -> list[dict]:
     """Compare distinct facts, the places of numbers and counts of grammatical cues."""
     old, old_chars = _comparison_text(old)
@@ -1809,18 +1866,126 @@ def compare(old: str, new: str, lang: str) -> list[dict]:
         removed = ", ".join((old_mod - new_mod).elements()) or "none"
         added = ", ".join((new_mod - old_mod).elements()) or "none"
         findings.append({"severity": "warning", "kind": "modality changed", "value": f"{removed} -> {added}"})
+    findings.extend(_quote_changes(old, new))
     return findings
 
 
-def report_comparison(findings: list[dict], output: str) -> int:
+def _sentences(raw: str, path: str) -> list[Paragraph]:
+    """Keep the original punctuation and the source line where each sentence starts."""
+    suffix = Path(path).suffix.lower()
+    source_lines = suffix not in (".strings", ".po") and not _json_document(raw, suffix)
+    sentences = []
+    for paragraph in _paragraphs(raw, suffix, joiner="\n"):
+        line = paragraph.line
+        # Mask in place so a full stop in a command cannot split the displayed sentence.
+        prose = re.sub(CODE_SPAN, lambda m: "x" * len(m[0]), paragraph, flags=re.S)
+        start = 0
+        for end in itertools.chain((m.end() for m in SENTENCE_END.finditer(prose)), [len(prose)]):
+            part = paragraph[start:end]
+            if sentence := part.strip().replace("\n", " "):
+                sentences.append(Paragraph(sentence, line))
+            if source_lines:
+                line += part.count("\n")
+            start = end
+    return sentences
+
+
+def _replacement_spans(old, new, lang):
+    """Find related sentences inside a run of edits, including splits and merges."""
+    def words(rows):
+        tokens, owners, lengths = [], [], []
+        for i, row in enumerate(rows):
+            parts = re.findall(r"\w+", glossary_key(row, lang))
+            tokens.extend(parts)
+            owners.extend([i] * len(parts))
+            lengths.append(len(parts))
+        return tokens, owners, lengths
+
+    left, a, sizes_a = words(old)
+    right, b, sizes_b = words(new)
+    shared = Counter()
+    for i, j, size in difflib.SequenceMatcher(None, left, right).get_matching_blocks():
+        shared.update(zip(a[i:i + size], b[j:j + size]))
+
+    spans = []
+    for (i, j), count in shared.items():
+        # A stray common word should not pull an unrelated sentence into a pair.
+        if 2 * count < min(sizes_a[i], sizes_b[j]):
+            continue
+        if spans:
+            start, end, other, stop = spans[-1]
+            if (i == start and j == stop) or (j == other and i == end):
+                spans[-1] = start, i + 1, other, j + 1
+                continue
+            if i < end or j < stop:
+                continue
+        spans.append((i, i + 1, j, j + 1))
+    return spans
+
+
+def _sentence_pairs(before, after, lang):
+    """Keep unchanged sentences as anchors unless their order changed."""
+    common = Counter(before) & Counter(after)
+
+    def gaps(rows):
+        # Consume each common occurrence once. Any extra copies are edits.
+        left = common.copy()
+        gap = []
+        for sentence in rows:
+            if left[sentence]:
+                left[sentence] -= 1
+                yield gap, sentence
+                gap = []
+            else:
+                gap.append(sentence)
+        yield gap, None
+
+    old, new = [], []
+    for (removed, previous), (added, following) in zip(gaps(before), gaps(after)):
+        old.extend(removed)
+        new.extend(added)
+        if previous != following or not (old or new):
+            continue
+        # Anchor a deletion to the next sentence, or the last one at end of file.
+        line = following.line if following else after[-1].line if after else 1
+        spans = _replacement_spans(old, new, lang) if old and new else []
+        left = right = 0
+        for a, end_a, b, end_b in [*spans, (len(old), len(old), len(new), len(new))]:
+            # With no shared wording, show the remaining edits in reading order.
+            next_line = new[b].line if b < len(new) else line
+            for x, y in itertools.zip_longest(old[left:a], new[right:b], fillvalue=""):
+                yield y.line if y else next_line, x, y
+            if a < end_a:
+                yield new[b].line, " ".join(old[a:end_a]), " ".join(new[b:end_b])
+            left, right = end_a, end_b
+        old, new = [], []
+
+
+def sentence_changes(old: str, new: str, paths: list[str], lang: str, shapes: packs.Rules) -> list[dict]:
+    kind = file_kind(paths[1])
+    field = Path(paths[1]).stem if kind == "store" else None
+    changes = []
+    for line, a, b in _sentence_pairs(_sentences(old, paths[0]), _sentences(new, paths[1]), lang):
+        # A weak mark can fall below the scan threshold even though the wording remains.
+        labels = [label for text, group in scan_groups([a], lang, kind, shapes, field)
+                  if text is not None for label in group] if a else []
+        kept = dict(find(b, lang, shapes, kind, field)) if b and labels else {}
+        changes.append({"line": line, "old": a, "new": b, "why": [label for label in labels if label not in kept]})
+    return changes
+
+
+def report_comparison(findings: list[dict], output: str, *, path: str = "", changes: list[dict] | None = None) -> int:
     if output == "json":
-        print(findings_json(findings))
+        print(findings_json(findings, changes))
     else:
         for finding in findings:
             kind, value = finding["kind"], finding["value"]
             if kind.startswith(("negation ", "modality ")):
                 value = f"({value})"
             print(f"{finding['severity']}: {kind} {value}")
+        for change in changes or []:
+            print(f"{path}:{change['line']}\n  old: {change['old']}\n  new: {change['new']}")
+            print(f"  why: {'; '.join(change['why']) or '-'}")
     return int(any(f["severity"] == "error" for f in findings))
 
 
@@ -2696,6 +2861,7 @@ def main() -> int | None:
     mode.add_argument("--compare", nargs=2, metavar=("OLD", "NEW"), help="check a rewrite against the original file")
     mode.add_argument("--readability", nargs="+", metavar="FILE", help="score one file or compare OLD NEW (en, tr)")
     mode.add_argument("--voice", nargs=2, metavar=("SAMPLE", "DRAFT"), help="compare voice measurements locally")
+    p.add_argument("--changes", action="store_true", help="show changed sentences and removed scan marks with --compare")
     p.add_argument("--kind", choices=KINDS, help="override the file type inferred for each scanned path")
     p.add_argument("--format", choices=("text", "json", "github"), default="text", help="output format (github only for scans)")
     p.add_argument("--strict", action="store_true", help="exit 1 if the scan finds marks")
@@ -2703,6 +2869,8 @@ def main() -> int | None:
     p.add_argument("--rules", metavar="FILE", help="add sentence patterns from a JSON list")
     p.add_argument("sets", nargs="*", help='candidate sets: "word a|word b"')
     a = p.parse_args()
+    if a.changes and not a.compare:
+        p.error("--changes requires --compare OLD NEW")
     if a.lsp:
         return serve_lsp()
     if a.mcp:
@@ -2745,10 +2913,14 @@ def main() -> int | None:
             if a.sets or a.kind or a.strict or a.fix or a.rules or a.format == "github":
                 p.error("use --compare OLD NEW [--lang LANG] [--format text|json]")
             old, new = (_read_text(Path(path)) for path in a.compare)
+            changes = None
+            if a.changes:
+                shapes, _ = load_shapes(root, config, None)
+                changes = sentence_changes(old, new, a.compare, a.lang, shapes)
             if not a.offline:
                 _telemetry_track("check_run", {"lang": _telemetry_lang(a.lang), "store": "false",
                                                "scan": "false", "compare": "true"})
-            return report_comparison(compare(old, new, a.lang), a.format)
+            return report_comparison(compare(old, new, a.lang), a.format, path=a.compare[1], changes=changes)
         if a.store is None:
             a.store = config.get("store")
         shapes, hints = load_shapes(root, config, a.rules)

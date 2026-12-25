@@ -55,7 +55,8 @@ Check **only the languages written or changed in this task.** A Turkish text run
    ```bash
    uv run -q <this skill's folder>/scripts/check.py --compare <old file> <new file> --lang <code>
    ```
-   It lists numbers, dates, names, links and code spans that the new text added or dropped, and negations or modal verbs (can, must, değil, -mAlI) that changed (`--format json` for tools). **Fix every `error`** (something the new text added that the old one did not say). **Check every `warning`**: keep it only if the change is meant, and say why in the commit body. Run it again after each cold read round that changes the text. Optional: `--readability <old> <new>` scores both files (Flesch for English, Ateşman for Turkish; higher reads easier).
+   It lists numbers, dates, names, links and code spans that the new text added or dropped. It also flags changes to quotes, negations and modal verbs (can, must, değil, -mAlI). Use `--format json` for tools. **Fix every `error`** (something the new text added that the old one did not say). **Check every `warning`**: keep it only if the change is meant, and say why in the commit body. Run it again after each cold read round that changes the text. Optional: `--readability <old> <new>` scores both files (Flesch for English, Ateşman for Turkish; higher reads easier).
+   Add `--changes` to see each sentence before and after the edit and which scan marks disappeared. Fill in the word evidence and cold read findings from the commit message yourself.
 6. **Check the sentences.** [references/sentences.md](references/sentences.md) lists the shapes that read as machine-written or translated, and how to fix them. Mark them with:
    ```bash
    uv run -q <this skill's folder>/scripts/check.py --lang <code> --scan <file>...
