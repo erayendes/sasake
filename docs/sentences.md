@@ -88,5 +88,3 @@ new.md:1
 ```bash
 npx sasake check --lang tr --readability old.md new.md
 ```
-
-sasake works well alongside [humanizer](https://github.com/blader/humanizer) and [stop-slop](https://github.com/hardikpandya/stop-slop). They give the model rewrite prompts. sasake checks each key word against real use and adds a scan that can block a commit.

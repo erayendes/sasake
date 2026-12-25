@@ -39,9 +39,9 @@ Check **only the languages written or changed in this task.** A Turkish text run
    - Do not swap a technical or product term ("Face ID", "widget") when the swap changes the meaning.
    - **Real query data outranks every source above.** Before deciding, pull it for each candidate, filtered to queries that contain the word; more impressions wins. Use the first source that is connected, in this order:
      1. The [mowteng](https://mowteng.app) MCP: `gsc_search_analytics` (Google), `bing_search_stats` (Bing), `yandex_search_queries` (Yandex).
-     2. Otherwise the mcp-gsc MCP (Google Search Console): its search analytics for the site.
-     3. For App Store text, Appfigures rankings if that MCP is connected: the keywords the app and its rivals rank for.
-     4. Then the public sources above (`zipf`, `wiki`, `sug`, `store`, `play`, `tdk`, `trends`). App Store Connect search terms or any other real query data the project has count as real query data too.
+     2. Otherwise any connected source with the site's own search queries.
+     3. For App Store text, any connected source with the app's own keyword rankings or search terms.
+     4. Then the public sources above (`zipf`, `wiki`, `sug`, `store`, `play`, `tdk`, `trends`).
      Write the source next to each line of the Word choice block, for example `(GSC: 1,240 → 3,910 impressions)`.
    - **The project's glossary.** If `.sasake.json` has `glossary`, the word check reads that file (JSON, CSV or TBX, as Lokalise, Crowdin or Tolgee export it). When a candidate is a glossary term, or the winner is a word the glossary says to avoid, it prints a `! glossary:` line under the set. The glossary never picks the winner for you. It warns, and you decide: follow the glossary, or say in the commit why not.
    - **`--volume`** adds monthly search volume. It is optional and paid, and uses the first source with its keys set: DataForSEO (`DATAFORSEO_LOGIN` and `DATAFORSEO_PASSWORD`), Ahrefs (`AHREFS_API_KEY`) or Semrush (`SEMRUSH_API_KEY`). Without keys, the column is not shown and nothing is sent.

@@ -18,7 +18,6 @@ The scan patterns and their sources are listed in [sentences.md](../skills/sasak
 - [commitlint](https://github.com/conventional-changelog/commitlint) (MIT): checking a commit message on its own with `check-msg`
 - [Vale](https://github.com/errata-ai/vale) (MIT) and [Harper](https://github.com/elijah-potter/harper) (Apache-2.0): the language server, quick fixes and the ignore comment
 - [unsloppify](https://github.com/petems/unsloppify) and [anti-slop-writing](https://github.com/adewale/anti-slop-writing) (MIT): test cases for the scan
-- [datamuse-mcp](https://github.com/lacausecrypto/datamuse-mcp), [mcp-appstore](https://github.com/appreply-co/mcp-appstore) and [mcp-gsc](https://github.com/AminForou/mcp-gsc) (MIT): what word and store data an agent needs
 - readability-mcp, google-trends-mcp and mcp-turkce (MIT): readability scores, Trends requests and Turkish text handling
 - [git-cliff](https://github.com/orhun/git-cliff) (MIT or Apache-2.0): the changelog template
 - The public documentation of DataForSEO, Ahrefs, Semrush, Lokalise, Crowdin and Tolgee: the volume sources and glossary formats
