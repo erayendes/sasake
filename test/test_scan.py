@@ -104,6 +104,50 @@ class ScanCases(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(scan(text, lang), [(text, {label: "ban"})])
 
+    def test_turkish_announcements_and_verdicts_warn_alone(self):
+        for text, label in (
+            ("Karanlık modu duyurmaktan heyecan duyuyoruz.", "stock phrase: duyurmaktan heyecan duyuyoruz"),
+            ("Paylaşılan listeleri sizlerle buluşturmaktan mutluluk duyuyoruz.",
+             "stock phrase: sizlerle buluşturmaktan mutluluk duyuyoruz"),
+            ("Yeni bir güncellemeyle karşınızdayız.", "stock phrase: güncellemeyle karşınızdayız"),
+            ("Memnuniyetiniz bizim önceliğimizdir.", "stock phrase: memnuniyetiniz bizim önceliğimizdir"),
+            ("Önerileriniz bizim için çok değerli.", "stock phrase: önerileriniz bizim için çok değerli"),
+            ("Asıl fark işte burada.", "tidy closer"),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(scan(text, "tr"), [(text, {label: "ban"})])
+
+    def test_turkish_apologies_objections_and_sources_need_another_mark(self):
+        other = "Kurulum basittir ve ücretsizdir."
+        for text, label in (
+            ("Yaşanan aksaklıktan dolayı özür dileriz.", "stock phrase: özür dileriz"),
+            ("Dosya yüklenemedi. Özür dileriz. Yeniden deneyin.", "stock phrase: özür dileriz"),
+            ("Belgeler önemli değil demiyoruz.", "unasked objection"),
+            ("Sunucuyu yeniden başlatmak cazip gelebilir.", "unasked objection"),
+            ("Uzmanlar bunun zaman kazandırdığını söylüyor.", "unnamed source"),
+            ("Araştırmalar sürenin kısaldığını gösteriyor.", "unnamed source"),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(check.find(text, "tr"), [(label, "cap")])
+                self.assertEqual(scan(text, "tr"), [])
+                self.assertEqual(scan(text + "\n\n" + other, "tr"), [])
+                paragraph = text + " " + other
+                self.assertEqual(scan(paragraph, "tr"), [(paragraph, {label: "cap", "repeated copula": "cap"})])
+
+    def test_plain_announcements_sources_and_comparisons_stay_unmarked(self):
+        for lang, text in (
+            ("tr", "Karanlık mod eklendi."),
+            ("tr", "Türk Dil Kurumu uzmanları bu sözcüğün yaygınlaştığını söylüyor."),
+            ("tr", "2024'te yapılan Okuma Alışkanlıkları Araştırması okuma süresinin uzadığını gösteriyor."),
+            ("tr", "Araştırmalarımız bunun zaman kazandırdığını gösteriyor."),
+            ("tr", "Yeniden başlatırsanız açık bağlantılar kesilir."),
+            ("en", "Dark mode is available in Settings."),
+            ("en", "The 2024 survey found that readers saved time."),
+            ("en", "Restarting the server closes all open connections."),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(check.find(text, lang), [])
+
     def test_negative_endings_need_another_mark_in_the_same_paragraph(self):
         for lang, text, label, other, other_label in (
             ("en", "Honest assistance, not artificial disguise.", "contrast", "Just tap Save.", "filler word"),

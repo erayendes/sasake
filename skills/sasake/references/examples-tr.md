@@ -149,6 +149,9 @@ These are examples, not a ban list: the left side can be right in another contex
 | İster öğrenci olun ister profesyonel, [Ad] tam size göre. | [Ad] [kimin] [hangi işine] yardımcı olur. | "whether you're X or Y"; ister… ister is Turkish, the opener is not. |
 | Çünkü siz en iyisini hak ediyorsunuz. | (silin; metin bir önceki olguyla biter) | Tidy closer. |
 | Hayatınızı kolaylaştırmak için buradayız. | Sorunuz olursa [nereden] yazın. | Tidy closer; give the contact. |
+| Kodu bir kez girmeniz yeterli. Asıl fark işte burada. | Kodu bir kez girmeniz yeterli. | End on the change. |
+| Kılavuz önemsiz demiyoruz. Kurulum için ilk sayfa yeterli. | Kurulum için kılavuzun ilk sayfası yeterli. | Say which part to read. |
+| Sunucuyu yeniden başlatmak cazip gelebilir. Bu işlem açık bağlantıları keser. | Sunucuyu yeniden başlatırsanız açık bağlantılar kesilir. | Give the consequence. |
 | Kullanıcı listeyi açar. Kullanıcı ürünü seçer. Kullanıcı sepete ekler. | Listeyi açın, ürünü seçip sepete ekleyin. | Repeated subject; help text talks to the reader. |
 | Devam edebilmeniz için şifrenizi girmeniz gerekmektedir. | Devam etmek için şifrenizi girin. | Nominal chain plus -mektedir. |
 | Verilerinizin düzenli olarak yedeklenmesinin sağlanması önerilir. | Verilerinizi düzenli yedekleyin. | Three nominals for one verb. |
@@ -165,6 +168,7 @@ These are examples, not a ban list: the left side can be right in another contex
 | Teslimatın gecikebilme ihtimali bulunmaktadır. | Teslimat gecikebilir. | One suffix conveys uncertainty. |
 | Kayıtlar göstermektedir ki son giriş dün yapıldı. | Hesabınıza en son dün giriş yapıldı. | Lead with the event. |
 | Uzmanlar belirtiyor ki ara vermek son derece önemli. | [Kaynak] mola vermeyi öneriyor. | Cite the source if it makes that recommendation. |
+| Araştırmalar bekleme süresinin kısaldığını gösteriyor. | [Araştırmanın adı] sonuçlarına göre bekleme süresi kısaldı. | Name the study. |
 | Başvuru sayısındaki artış ilginin arttığını gözler önüne sermektedir. | [Dönem] içinde başvuru sayısı [kaçtan] [kaça] çıktı. | Report the count without guessing the reason. |
 | Yazı boyutu okunabilirlik açısından büyük bir önem taşır. | Yazı boyutu metnin ne kadar kolay okunduğunu etkiler. | Name the effect. |
 | Siparişiniz ekibimiz tarafından kontrol edildi. | Siparişinizi kontrol ettik. | The team can speak for itself. |
@@ -184,6 +188,7 @@ These are examples, not a ban list: the left side can be right in another contex
 | Bir hata meydana geldi. Lütfen daha sonra tekrar deneyiniz. | Bir sorun oluştu. Biraz sonra yeniden deneyin. | Error: report verb and form language. |
 | Oops! Bir şeyler ters gitti. | [Ne] yapılamadı. Yeniden deneyin. | Error: "Oops, something went wrong"; say what failed. |
 | Yükleme işlemi başarısız oldu. | Dosya yüklenemedi. Bağlantınızı kontrol edip yeniden deneyin. | Error: what failed, then what to do. |
+| Yaşanan aksaklıktan dolayı özür dileriz. Dosya yüklenemedi. Yeniden deneyin. | Dosya yüklenemedi. Yeniden deneyin. | A short apology is fine if the action is clear. |
 | Ağ bağlantısı hatası tespit edildi. | İnternet bağlantısı yok. | Error: the state, in the words users use. |
 | Kullanıcı bulunamadı. | Bu e-postayla açılmış bir hesap yok. | Error: database view vs. the user's view. |
 | Geçersiz kimlik bilgileri. | E-posta ya da şifre yanlış. | Error: "invalid credentials". |
@@ -226,6 +231,8 @@ These are examples, not a ban list: the left side can be right in another contex
 | • Kişiselleştirilebilir deneyim | • [Neleri] kendinize göre ayarlayabilirsiniz. | Feature bullet: list what can be set. |
 | Şimdi indirin ve farkı kendiniz görün! | [Son özellik cümlesi.] | Closing CTA: the store already has the button. |
 | Sorularınız mı var? Bize ulaşın! | Sorularınız için: [e-posta] | Question, then answer; give the address. |
+| Memnuniyetiniz bizim önceliğimizdir. İadenizi onayladık. | İadenizi onayladık. | Lead with the decision. |
+| Önerileriniz bizim için çok değerli. Destek formunu kullanın. | Önerilerinizi destek formundan iletebilirsiniz. | Say how to send feedback. |
 | Kesintisiz bir deneyim için Premium'a geçin. | Premium'da reklam çıkmaz. | Paywall: say what Premium removes. Real case. |
 | Reklamsız, kesintisiz kullanım | Reklam görmeden kullanın. | Paywall: -sız pair. Real case. |
 | Sınırsız erişimin keyfini çıkarın. | Tüm [içerik] açılır. | Paywall: "enjoy unlimited access". |
@@ -233,6 +240,9 @@ These are examples, not a ban list: the left side can be right in another contex
 | Yıllık planla %50 tasarruf edin! | Yıllık plan, aylık ödemeye göre %50 daha ucuz. | Paywall: "save 50%". |
 | Hata düzeltmeleri ve performans iyileştirmeleri. | [Hangi hata] düzeltildi. [Hangi ekran] daha hızlı açılıyor. | What's New: stock line; list the changes. |
 | Bu güncellemede sizler için heyecan verici yenilikler hazırladık! | [Özellik] eklendi. [Ne işe yaradığı]. | What's New: hype with no item. |
+| Karanlık modu duyurmaktan heyecan duyuyoruz. | Karanlık mod eklendi. | Name the new feature. |
+| Paylaşılan listeleri sizlerle buluşturmaktan mutluluk duyuyoruz. | Listelerinizi artık paylaşabilirsiniz. | Say what readers can do. |
+| Yeni bir güncellemeyle karşınızdayız. Takvim artık çevrimdışı çalışıyor. | Takvim artık çevrimdışı çalışıyor. | Start with the change. |
 | Uygulamayı sizin için daha iyi hale getirmek için sürekli çalışıyoruz. | Bu sürümde: [değişiklikler] | What's New: English boilerplate. |
 | Geri bildirimleriniz doğrultusunda yeni özellikler ekledik. | Siz istediniz, biz de [özellik] ekledik. | What's New: name the feature. |
 | Sürüm 2.0 ile birlikte gelen yenilikler | 2.0 sürümündeki yenilikler | Number goes before the noun. |

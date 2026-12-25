@@ -26,19 +26,19 @@ The word check measures one word at a time. A sentence made of common words can 
 | Colon reveal | The best part: … / En güzeli: … | Ban | Write a plain sentence |
 | Dash as a pause | — / -- | Ban (in short text, 1-2 per page; Cap for --) | Period, comma or parentheses |
 | Empty opener or frame | in today's … world; whether you're X or Y; when it comes to / günümüzün … dünyasında; … söz konusu olduğunda | Ban | Start with the subject |
-| Tidy closer | That's the real win, That is the real win, Here is why that matters, X reimagined | Ban | End on a fact or the action |
-| Unasked objection | I'm not saying …, A tempting approach would be to … | Cap | Give the advice directly |
+| Tidy closer | That's the real win; Here is why that matters; X, reimagined / Asıl fark işte burada; İşte bu yüzden önemli | Ban | End on a fact or the action |
+| Unasked objection | I'm not saying …; A tempting approach would be to … / … önemsiz demiyoruz; … yapmak cazip gelebilir | Cap | Give the advice and its reason |
 | Dodging "is" and "has" | serves as, boasts / olarak hizmet verir, -e sahiptir | Cap | Use is/has, or the real verb |
 | Abstract subject | the app lets you, enables / uygulama … olanak tanır, imkân sunar | Cap | Make the reader the subject: you can / …yapabilirsiniz |
 | Reflexive threes | three adjectives, three benefits | Cap | As many as the facts |
 | Hype words | seamless, unlock, elevate, journey / kesintisiz, deneyim, yolculuk, dönüştürün | Cap | The fact behind the word |
-| Stock announcement | We're thrilled to announce, We're excited to unveil | Ban | Name what changed |
-| Empty promise | Designed with you in mind, Your satisfaction is our top priority | Ban | Give one concrete example |
+| Stock announcement | We're thrilled to announce / … duyurmaktan heyecan duyuyoruz; … güncellemeyle karşınızdayız | Ban | Name what changed |
+| Empty promise | Designed with you in mind; Your satisfaction is our top priority / Memnuniyetiniz bizim önceliğimizdir | Ban | Give one concrete example or the next step |
 | Synonym cycling | one thing, several names on one page | Cap | Pick one word and repeat it |
 | Same rhythm | every sentence the same length | Cap (a whole-file warning when sentence lengths barely vary) | Let each sentence be as long as its thought |
 | Roundabout opener | It is worth noting that; it should be noted that; as far as X is concerned; the thing is | Ban | Start with the point |
-| Email opener | Dear valued customer, I hope this email finds you well, I wanted to reach out | Ban | Start with the request |
-| Stock apology | We apologize for any inconvenience | Ban | Say what went wrong |
+| Email opener | Dear valued customer; I hope this email finds you well; I wanted to reach out | Ban | Start with the request |
+| Stock apology | We apologize for any inconvenience / … özür dileriz | Ban (Cap for özür dileriz) | Say what went wrong and what to do |
 | Same opening word | three sentences in a row that start with the same word: You can… You can… You can… | Cap | Merge them into one sentence or a list |
 | Stacked qualifiers | very truly; incredibly, extremely; highly robust and scalable; powerful, intuitive and flexible | Ban | Keep one word, or give the fact behind it |
 | Chatbot leftover | I hope this helps; Certainly!; Great question; As an AI, I… / Elbette! İşte düzenlediğim … | Ban | Delete it; start with the requested text |
@@ -64,7 +64,7 @@ The word check measures one word at a time. A sentence made of common words can 
 | Padded article | büyük bir önem taşır | Cap | Drop bir or describe the effect |
 | Inflated role | kritik bir rol oynar | Cap | Explain what changes |
 | Reporting clause | göstermektedir ki … | Cap | Lead with the finding |
-| Unnamed source | Experts believe, Studies show / uzmanlar belirtiyor ki … | Cap | Cite the source or remove the claim |
+| Unnamed source | Experts believe; Studies show / uzmanlar … söylüyor; araştırmalar … gösteriyor | Cap | Cite the source or remove the claim |
 | Restated consequence | Bu da … anlamına gelir | Cap | State the consequence directly |
 | Repeated noun | bir araç ekledik, bu araç … | Cap | Put the description before the noun |
 | Editorial tail | gözler önüne sermektedir | Cap | End with the evidence |

@@ -14,6 +14,8 @@ _END = r"(?=[.!?…]|\s*$)"
 _YOK_ITEM = r"(?:\w[\w'’-]*\s+){1,2}yok"
 _COMMA_CONJ = r"(?:ve|veya|yahut|ama|fakat|lakin|ya\s+da)"
 _BUZZ = r"(?:hızlı|güçlü|kolay|güvenli|sezgisel|yenilikçi|akıllı|esnek|modern|şık|pratik)"
+# A reported clause ends in -dığını, -eceğini, etc. Stop at punctuation, including citations.
+_REPORTED_CLAIM = r"[^.!?…,:;()\[\]\n]{1,120}(?:[dt][ıiuü]|[ae]c[ae])ğ[ıiuü]n[ıiuü]"
 
 _DE_PRONOUNS = {
     "ben": "1s", "sen": "2s", "biz": "1p", "hepimiz": "1p", "ikimiz": "1p",
@@ -240,6 +242,12 @@ SHAPES = [
     (r"\b(?:sadece|yalnızca)\b[^.!?,;]{1,80}\b\w+(?:makla|mekle)\s+kalma(?:z(?:sınız)?|yıp|d[ıi](?:[km]|n[ıi]z)?|mış(?:tır)?|[ıi]yor(?:uz)?|maktadır|yacağ[ıi]z|yacak)\b",
      "paired benefits", "ban"),
     (_START + r"(?:en\s+güzel\s+yanı|en\s+iyisi|işin\s+sırrı|mesele)(?:\s+şu(?:rada)?)?\s*:", "colon reveal", "ban"),
+    (_START + r"(?:asıl\s+(?:(?:kazanç|kazanım)\s+(?:da\s+)?bu(?:dur)?|fark\s+(?:da\s+)?(?:işte\s+)?burada)"
+              r"|işte\s+(?:farkı\s+yaratan\s+da\s+bu|bu\s+yüzden\s+(?:bu\s+kadar\s+)?önemli(?:dir)?))[.!…]*\s*$",
+     "tidy closer", "ban"),
+    (r"\b(?:(?:önemsiz|önemli\s+değil)\s+demiyor(?:um|uz)"
+     r"|(?:önemsiz\s+olduğunu|önemli\s+olmadığını)\s+söylemiyor(?:um|uz)"
+     r"|\w+m(?:ak|ek)\s+(?:(?:ilk\s+bakışta|kulağa)\s+)?cazip\s+gelebilir)\b", "unasked objection", "cap"),
     (_START + r"ister\s+\w+(?:\s+\w+)?\s+olun,?\s+ister\s+\w+[^.?!;]{0,50}\btam\s+size\s+göre\b",
      "all audiences opener", "ban"),
     (_START + r"([^\W\d_]{2,})\b[^.!?]*[.!?]\s+\1\b[^.!?]*[.!?]\s+\1\b", "same opening word", "cap"),
@@ -258,9 +266,13 @@ SHAPES = [
     # Look for the connective and its predicate together. Ordinary 'ki' and 'bu da' are fine.
     (r"\b(?:göstermektedir|ortaya\s+koymaktadır|kanıtlamaktadır|belirtmektedir|söylenebilir)\s+ki\b",
      "reporting verb with ki", "cap"),
-    (r"\b(?:uzmanlar(?:a\s+göre|\s+(?:belirtiyor|diyor)\s+ki)"
-     r"|(?:yapılan\s+)?(?:araştırmalar|çalışmalar)(?:a\s+göre|\s+(?:gösteriyor|göstermektedir|ortaya\s+koymaktadır)\s+ki)"
-     r"|pek\s+çok\s+gözlemciye\s+göre)\b", "unnamed source", "cap"),
+    # A leading institution or date can identify the source.
+    (_START + r"(?:uzmanlar(?:a\s+göre|\s+(?:belirtiyor|diyor|söylüyor)\s+ki"
+              r"|,?\s+" + _REPORTED_CLAIM + r"\s+(?:söylüyor|belirtiyor)" + _END + r")"
+              r"|(?:(?:yapılan|son)\s+)?(?:araştırmalar|çalışmalar)(?:a\s+göre"
+              r"|\s+(?:gösteriyor|göstermektedir|ortaya\s+koymaktadır)\s+ki"
+              r"|,?\s+(?!(?:sekmesi|sayfası|bölümü|ekranı)\b)(?:" + _REPORTED_CLAIM + r"|aksini|bunu)\s+gösteriyor" + _END + r")"
+              r"|pek\s+çok\s+gözlemciye\s+göre)\b", "unnamed source", "cap"),
     (_START + r"bu\s+da\s+[^.!?;]{1,100}\banlamına\s+gel(?:ir|iyor|mektedir)\b", "restated consequence", "cap"),
     (r"\bbir\s+(\w+)\s+\w+[dt][ıiuü]k,\s+bu\s+\1\b", "repeated noun after comma", "cap"),
     (r",\s+[^.!?,;]{1,80}\b(?:sağlayarak|sunarak|artırarak)\s+[^.!?,;]{1,60}\b(?:artırır|kolaylaştırır|sağlar|hızlandırır|güçlendirir|düşürür)\b",
@@ -349,6 +361,13 @@ SHAPES = [
 
 # (regex, plain alternative or "", kind): padded openers and emphasis phrases.
 PHRASES = [
+    (r"\b(?:duyurmaktan|tanıtmaktan|sunmaktan|(?:sizinle|sizlerle)\s+(?:buluşturmaktan|paylaşmaktan))"
+     r"\s+(?:büyük\s+)?(?:heyecan|mutluluk|gurur)\s+duyuyoruz\b", "", "ban"),
+    (r"\b(?:güncellemeyle|güncellemelerle|yeniliklerle)\s+karşınızdayız\b", "", "ban"),
+    (r"\bmemnuniyetiniz\s+(?:bizim\s+)?önceliğimiz(?:dir)?" + _END, "", "ban"),
+    (r"\b(?:görüşleriniz|düşünceleriniz|önerileriniz|geri\s+bildirimleriniz)\s+bizim\s+için\s+"
+     r"(?:çok\s+)?(?:değerli|önemli)(?:dir)?" + _END, "", "ban"),
+    (r"\bözür\s+dileriz\b", "", "cap"),
     (r"\b(?:şunu\s+)?(?:belirtmek|vurgulamak|hatırlatmak)\s+(?:gerekir|önemlidir)\s+ki\b", "", "ban"),
     (r"\b(?:unutulmamalıdır|unutmayın|belirtmekte\s+fayda\s+var)\s+ki\b", "", "cap"),
     (r"\bsöz\s+konusu\s+olduğunda\b", "", "cap"),
@@ -465,6 +484,40 @@ EXAMPLES = {
             "Takvim ayarları: saat dilimi ve dil."
         ]
     },
+    "tidy closer": {
+        "hit": [
+            "İki kez kod girmeniz gerekmiyor. Asıl kazanç da bu.",
+            "Asıl fark işte burada.",
+            "İşte farkı yaratan da bu.",
+            "İşte bu yüzden önemli.",
+            "İŞTE BU YÜZDEN BU KADAR ÖNEMLİ."
+        ],
+        "miss": [
+            "Asıl kazanç bu ay belli olacak.",
+            "Asıl fark burada ortaya çıkıyor.",
+            "İşte bu yüzden önemli dosyaları yedekleyin.",
+            "Bu fark neden önemli?",
+            "Asıl fark da burada mı?"
+        ]
+    },
+    "unasked objection": {
+        "hit": [
+            "Belgeler önemli değil demiyoruz.",
+            "Kılavuz önemsiz demiyorum.",
+            "Kılavuzun önemsiz olduğunu söylemiyorum.",
+            "Yedek almanın önemli olmadığını söylemiyoruz.",
+            "İlk bakışta sunucuyu yeniden başlatmak cazip gelebilir.",
+            "Bütün kayıtları silmek kulağa cazip gelebilir."
+        ],
+        "miss": [
+            "Belgeler olmadan da kurulum yapılabilir.",
+            "Hatanın önemsiz olduğunu söylemedi.",
+            "Yedek almanız gerekmediğini söylemiyoruz.",
+            "İlk bakışta iki kayıt aynı görünüyor.",
+            "Sunucuyu yeniden başlatmak iki dakika sürer.",
+            "Bu teklif cazip gelebilir."
+        ]
+    },
     "all audiences opener": {
         "hit": [
             "İster öğretmen olun ister öğrenci, bu defter tam size göre."
@@ -533,11 +586,29 @@ EXAMPLES = {
             "Uzmanlara göre mola vermek şart.",
             "Araştırmalar göstermektedir ki uyku süresi kısaldı.",
             "Yapılan araştırmalara göre gece okuma oranı arttı.",
+            "Uzmanlar bunun zaman kazandırdığını söylüyor.",
+            "Uzmanlar, sürenin uzayacağını belirtiyor.",
+            "Araştırmalar düzenli molaların verimi artırdığını gösteriyor.",
+            "Süre kısaldı. ARAŞTIRMALAR, HATA SAYISININ DA DÜŞTÜĞÜNÜ GÖSTERİYOR.",
+            "Araştırmalar aksini gösteriyor.",
+            "Son araştırmalara göre süre kısaldı.",
             "Pek çok gözlemciye göre bu bir ilk."
         ],
         "miss": [
             "Ankete katılan 40 uzmana göre süre yeterli.",
             "Uzmanlar bulgularını raporda belirtiyor.",
+            "Türk Dil Kurumu uzmanları bu sözcüğün yaygınlaştığını söylüyor.",
+            "2024'te yapılan Okuma Alışkanlıkları Araştırması okuma süresinin uzadığını gösteriyor.",
+            "Araştırmalarımız bunun zaman kazandırdığını gösteriyor.",
+            "Ankara Üniversitesinde yapılan araştırmalara göre süre kısaldı.",
+            "Araştırmalar (TÜİK, 2024) sürenin kısaldığını gösteriyor.",
+            "Araştırmalar sürenin kısaldığını gösteriyor (TÜİK, 2024).",
+            "Uzmanlar sürenin uzayacağını söylüyor mu?",
+            "Uzmanlar birlikte şarkı söylüyor.",
+            "Uzmanlar toplantıda. Ece sürenin dolduğunu söylüyor.",
+            "Araştırmalar sekmesi hangi raporların yayımlandığını gösteriyor.",
+            "Araştırmalar sekmesi son yayınları gösteriyor.",
+            "Araştırmalar sürüyor. Grafik sürenin kısaldığını gösteriyor.",
             "Bu araştırma dün yayımlandı."
         ]
     },
@@ -1047,6 +1118,18 @@ EXAMPLES = {
     },
     "stock phrase": {
         "hit": [
+            "Karanlık modu duyurmaktan heyecan duyuyoruz.",
+            "Paylaşılan listeleri sizlerle buluşturmaktan mutluluk duyuyoruz.",
+            "Çevrimdışı aramayı size sunmaktan gurur duyuyoruz.",
+            "Yeni bir güncellemeyle karşınızdayız.",
+            "Takvimdeki yeniliklerle karşınızdayız!",
+            "Memnuniyetiniz bizim önceliğimizdir.",
+            "MEMNUNİYETİNİZ ÖNCELİĞİMİZ.",
+            "Önerileriniz bizim için çok değerli.",
+            "Geri bildirimleriniz bizim için önemli.",
+            "Yaşanan aksaklıktan dolayı özür dileriz.",
+            "Özür dileriz.",
+            "Arama yeniden çalışıyor (gecikme için özür dileriz).",
             "Şunu belirtmek gerekir ki kod tek kullanımlık.",
             "Vurgulamak önemlidir ki bu işlem ücretli.",
             "Unutulmamalıdır ki bağlantı yarın kapanır.",
@@ -1125,6 +1208,20 @@ EXAMPLES = {
             "Ürünü geri iade edebilirsiniz."
         ],
         "miss": [
+            "Karanlık mod eklendi.",
+            "Listelerinizi artık paylaşabilirsiniz.",
+            "Sonuçları duyurmaktan sorumluyuz.",
+            "Sizi yeniden görmekten mutluluk duyuyoruz.",
+            "Yeni güncellemeyle takvim çevrimdışı çalışıyor.",
+            "Önceliğimiz kayıp dosyaları kurtarmak.",
+            "Memnuniyetinizi ankette belirtebilirsiniz.",
+            "Önerilerinizi destek formundan iletebilirsiniz.",
+            "Bu çizimler bizim için çok değerli.",
+            "Görüşleriniz bizim için önemli bir veri kaynağı.",
+            "Memnuniyetiniz bizim önceliğimiz olduğu için anketi kısa tuttuk.",
+            "Anlayışınız için teşekkür ederiz.",
+            "Yaşanan aksaklık giderildi.",
+            "“Özür dileriz” ifadesini kaldırın.",
             "Süreyi belirtmek gerekir.",
             "Kodu yanınıza almayı unutmayın.",
             "Bu işlemde kesinti söz konusu değil.",
