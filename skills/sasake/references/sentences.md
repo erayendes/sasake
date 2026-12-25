@@ -38,6 +38,7 @@ Use a heading or list when readers need to find steps, options or a reference. T
 | Empty promise | Designed with you in mind; Your satisfaction is our top priority / Memnuniyetiniz bizim önceliğimizdir | Ban | Give one concrete example or the next step |
 | Synonym cycling | one thing, several names on one page | Cap | Pick one word and repeat it |
 | Same rhythm | every sentence the same length | Cap (a whole-file warning when sentence lengths barely vary) | Let each sentence be as long as its thought |
+| Repeated sections | two sections repeat much of the same wording | Ban (whole-file warning) | Keep the passage where the reader needs it |
 | Roundabout opener | It is worth noting that; it should be noted that; as far as X is concerned; the thing is | Ban | Start with the point |
 | Email opener | Dear valued customer; I hope this email finds you well; I wanted to reach out | Ban | Start with the request |
 | Stock apology | We apologize for any inconvenience / … özür dileriz | Ban (Cap for özür dileriz) | Say what went wrong and what to do |
@@ -110,16 +111,17 @@ The scan reads its patterns from packs: the English rows from [packs/en.py](../p
 
 | Kind | Max words per sentence | Checks |
 |---|---:|---|
-| readme | 20 | Rhythm, density, long sentences |
+| readme | 20 | Rhythm, density, long sentences, repeated sections |
 | changelog | 20 | Rhythm, density, long sentences |
 | store | 20 | Density, long sentences, field limits and repeated keywords |
 | ui | 20 | Density, link text, errors without a cause, long all-caps strings |
-| docs | 20 | Rhythm, density, long sentences |
+| docs | 20 | Rhythm, density, long sentences, repeated sections |
 | commit | 20 | Rhythm, density, long sentences |
 
 ## Check
 
-1. `check.py --lang <code> --scan <file>...` marks what a script can see: most English and Turkish shapes above, stock phrases with a shorter form, dashes, a short question answered in the same text, a sentence over 20 words with more than two commas (a Cap up to 29 words, a Ban from 30), and two whole-file signs (sentences that are all about the same length, too many -mektedir endings). A Cap shape counts only when a second mark is in the same paragraph. The script only warns.
+1. `check.py --lang <code> --scan <file>...` marks what a script can see: most English and Turkish shapes above, stock phrases with a shorter form, dashes, a short question answered in the same text, a sentence over 20 words with more than two commas (a Cap up to 29 words, a Ban from 30), and three whole-file signs (uniform sentence lengths, frequent -mektedir endings and repeated sections). A Cap shape counts only when a second mark is in the same paragraph. The script only warns.
+   In READMEs, docs and unclassified files with at least 400 words of prose, the scan compares neighboring sections and the first and last. It skips summaries, steps and lists. A warning means the sections share at least 16 distinct five-word runs covering at least half the runs in the shorter section.
 2. Read every marked sentence. Rewrite it, or keep it if it is right; a mark is not a verdict.
 3. Read the whole text out loud. Mark every place it sounds like an ad, a press release or a translation, and rewrite it.
 4. Read the last sentence of each block for a tidy closer, and run the swap test on the title and the first sentence.
@@ -139,4 +141,4 @@ Rewritten in our own words from:
 - Türk Dil Kurumu, [Yazım Kılavuzu](https://yazim.tdk.gov.tr/index.html): the spelling rules for de/da, ki and mi; rows written in our own words
 - [unslop](https://github.com/theclaymethod/unslop) (unlicensed; idea only, without code or text): sentence length variation as a whole-file sign
 - [alex](https://github.com/get-alex/alex) (MIT, idea only; every entry, exclusion and example is our own): categories for the `inclusive` pack
-- [avoid-ai-writing](https://github.com/conorbronsdon/avoid-ai-writing) (MIT, ideas only, with our own rules and examples) inspired the checks for citation codes, tracking links, unfilled placeholders and invisible characters, plus the `--compare` checks for limits, units, conditions, estimates, roles and added praise
+- [avoid-ai-writing](https://github.com/conorbronsdon/avoid-ai-writing) (MIT, ideas only, with our own rules and examples) inspired the checks for citation codes, tracking links, unfilled placeholders, invisible characters and repeated sections, plus the `--compare` checks for limits, units, conditions, estimates, roles and added praise

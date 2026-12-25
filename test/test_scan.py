@@ -227,5 +227,109 @@ class ScanCases(unittest.TestCase):
                 self.assertLess(time.monotonic() - started, 2.0)
 
 
+class RepeatedSections(unittest.TestCase):
+    opening = ("At dawn we carried the old canoe down to the water and waited for the wind to drop. "
+               "The tide had turned. A heron walked across the mud.")
+    turkish = ("Sabahın ilk ışıklarıyla birlikte küçük tekneyi kıyıya çektik ve eski ağları güneşte kurumaya "
+               "bıraktık. İki balıkçı biraz sonra dönüp bize yardım etti ve eve gittik.")
+    middle = "At noon the lower path was empty. The ferry returned. " * 40
+
+    def warnings(self, text, lang="en", kind=None):
+        return [mark for mark in check.doc_marks(check._paragraphs(text), lang, kind)
+                if mark == "repeated sections"]
+
+    def test_neighbors_and_first_against_last(self):
+        for text, kind in (
+            (f"# Trip\n## Shore\n{self.opening}\n## Birds\n{self.opening}\n## Ferry\n{self.middle}", "readme"),
+            (f"{self.opening}\n## Ferry\n{self.middle}\n## Birds\n{self.opening.upper()}", "docs"),
+            (f"# Shore\n{self.opening}\n# Ferry\n{self.middle}\n# Birds\n{self.opening}", None),
+        ):
+            with self.subTest(kind=kind):
+                self.assertEqual(self.warnings(text, kind=kind), ["repeated sections"])
+
+    def test_shared_runs_survive_a_small_edit_and_a_document_title(self):
+        revised = self.opening.replace("canoe", "boat")
+        text = f"# Trip\n## Shore\n{self.opening}\n## Ferry\n{self.middle}\n## Birds\n{revised}"
+        self.assertEqual(self.warnings(text), ["repeated sections"])
+
+    def test_needs_sixteen_distinct_runs_and_half_the_shorter_section(self):
+        for length, marked in ((19, False), (20, True)):
+            words = " ".join(self.opening.split()[:length])
+            text = f"## A\n{words}\n## B\n{words}\n## C\n{self.middle}"
+            self.assertEqual(bool(self.warnings(text)), marked)
+        for extra, marked in ((24, True), (25, False)):
+            left = " ".join(self.turkish.split()[:extra])
+            right = " ".join(self.middle.split()[:extra])
+            text = f"## A\n{self.opening} {left}\n## B\n{self.opening} {right}\n## C\n{self.middle}"
+            self.assertEqual(bool(self.warnings(text)), marked)
+
+    def test_one_whole_file_warning_even_when_all_pairs_match(self):
+        text = "".join(f"## Part {i}\n{self.opening}\n\n" for i in range(15))
+        groups = [(p, labels) for p, labels in scan(text, "en") if "repeated sections" in labels]
+        self.assertEqual(groups, [(None, {"repeated sections": "ban"})])
+        finding, = check.scan_findings("guide.md", *groups[0])
+        self.assertIsNone(finding["line"])
+        self.assertEqual(finding["severity"], "warning")
+        self.assertIn("| Repeated sections |", check.explain_pattern(finding["label"]))
+        for kind in ("changelog", "commit", "store", "ui"):
+            self.assertEqual(self.warnings(text, kind=kind), [])
+
+    def test_minimum_is_four_hundred_prose_words(self):
+        # Two 28-word sections and 343 other words.
+        short = (f"# Shore\n{self.opening}\n## Birds\n{self.opening}\n## Ferry\n"
+                 + " ".join(self.middle.split()[:343]))
+        self.assertEqual(self.warnings(short), [])
+        self.assertEqual(self.warnings(short + " today."), ["repeated sections"])
+        self.assertEqual(self.warnings(short + f"\n## {self.middle}\n\n`{self.middle}`"), [])
+
+    def test_summary_and_step_exemptions_keep_section_boundaries(self):
+        for lang, body, headings in (
+            ("en", self.opening, ["Summary", "TL;DR", "Recap", "In short", "Step 2", "Steps\n### At the dock"]),
+            ("tr", self.turkish, ["ÖZET", "Özetle", "Kısaca", "2. Adım", "ADIMLAR\n### İskelede"]),
+        ):
+            upper = body.replace("i", "İ").upper() if lang == "tr" else body.upper()
+            text = f"# A\n{body}\n## B\n{self.middle}\n## C\n{upper}"
+            self.assertEqual(self.warnings(text, lang), ["repeated sections"])
+            for heading in headings:
+                with self.subTest(heading=heading):
+                    self.assertEqual(self.warnings(text.replace("## C", "## " + heading), lang), [])
+            for marker in ("1.", "2)", "-"):
+                self.assertEqual(self.warnings(text.replace(upper, marker + " " + upper), lang), [])
+            separated = f"## A\n{body}\n## {headings[0]}\n{self.middle}\n## B\n{body}\n## D\n{self.middle}"
+            self.assertEqual(self.warnings(separated, lang), [])
+
+    def test_summary_and_step_labels_inside_a_section(self):
+        for lang, body, labels in (
+            ("en", self.opening, ["TL;DR: ", "In summary, ", "**Step 2:** "]),
+            ("tr", self.turkish, ["Özetle, ", "**Kısaca:** ", "Adım 2. "]),
+        ):
+            for label in labels:
+                with self.subTest(label=label):
+                    text = f"## A\n{body}\n## B\n{self.middle}\n## C\n{label}{body}"
+                    self.assertEqual(self.warnings(text, lang), [])
+
+    def test_ignore_nonprose_and_links(self):
+        for snippet in ("~~~\n{}\n~~~", "`{}`", "<code>{}</code>", "<pre>\n\n{}\n\n</pre>",
+                        '<a href="guide.md">{}</a>', "    {}", "| {} | more |",
+                        "A | B\n---|---\n{} | more", "## {}", "[{}](guide.md)", "[{}][id]"):
+            with self.subTest(snippet=snippet):
+                text = f"# Shore\n{self.opening}\n## Birds\n{snippet.format(self.opening)}\n## Ferry\n{self.middle}"
+                self.assertEqual(self.warnings(text), [])
+        url = "https://example.org/" + "/".join(self.opening.split())
+        self.assertEqual(self.warnings(f"## A\n{url}\n## B\n{url}\n## C\n{self.middle}"), [])
+
+    def test_no_unrelated_pairs_or_incidental_reuse(self):
+        body = self.opening
+        for text in (
+            f"# A\n{body}\n# B\n{self.middle}\n# C\n{body}\n# D\nAt dusk we left.",
+            f"{body}\n\n{self.middle}\n\n{body}",
+            f"# A\n{self.middle}\n# B\n{self.middle}",  # Few distinct runs.
+            f"# A\n{body}\n# B\n{body.split('.')[0]}.\n# C\n{self.middle}",
+            f"# A\n{body} {self.turkish}\n# B\n{body} {self.middle}",
+        ):
+            with self.subTest(text=text[:50]):
+                self.assertEqual(self.warnings(text), [])
+
+
 if __name__ == "__main__":
     unittest.main()

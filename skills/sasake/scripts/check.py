@@ -33,8 +33,9 @@ zipf first. Answers stay in ~/.cache/sasake for 30 days. A failed source shows
     uv run check.py --lang tr --scan Localizable.xcstrings CHANGELOG.md
 
 --scan checks each paragraph for sentence patterns and stock phrases. One strong mark
-or two weak marks trigger a warning. It also flags uniform sentence lengths and frequent
-Turkish -makta or -mekte endings across a file. Use --kind to override the file type
+or two weak marks trigger a warning. Whole-file warnings cover uniform sentence lengths,
+frequent Turkish -makta or -mekte endings and repeated sections in long documents.
+Use --kind to override the file type
 inferred from the path. Choose --format text, json or github. With --strict, a scan
 exits with status 1 if it finds marks. Usage errors exit with status 2. Use --fix to
 tidy ellipses and spaces in place. Add patterns with --rules FILE. A .sasake.json
@@ -50,6 +51,12 @@ Added facts exit with status 1. Warnings alone exit with status 0.
 
 --readability scores one file or compares two. It uses Flesch Reading Ease for
 English and Ateşman for Turkish. Higher scores suggest easier reading.
+
+    python3 check.py --voice sample.md draft.md --lang en
+
+--voice compares sentence lengths and punctuation, plus English contractions
+and English or Turkish person counts. Each file needs 20 words and 3 sentences.
+Use --format json for both sets of measurements. No network or wordfreq needed.
 """
 from __future__ import annotations
 
@@ -592,6 +599,13 @@ QUOTATION = r'"[^"]*"|“[^”]*”|«[^»]*»|„[^“”]*[“”]'
 EDIT_QUOTE = re.compile(r"(?<!\d)" + QUOTATION + r"|‘[^’]*’|(?<!\w)'[^'\n]*'(?!\w)")
 URL = r"(?i:https?://|www\.)[^\s<>`\"“”]+"
 LINK_TARGET = r"(?:(?<=\]\()|(?<=\]: ))[^\s()<>]+(?:\([^\s()]*\)[^\s()<>]*)*"
+PROSE_WORD = re.compile(r"[^\W\d_]+(?:['’][^\W\d_]+)*")
+
+
+def _sentence_words(prose: str):
+    for sentence in re.split(r'[.!?…]+["”»)]*(?:\s+|$)', prose):
+        if tokens := PROSE_WORD.findall(sentence):
+            yield tokens
 
 
 def readability(paragraphs: list[str], lang: str) -> int:
@@ -602,17 +616,15 @@ def readability(paragraphs: list[str], lang: str) -> int:
     sentences = words = syllables = 0
     for paragraph in paragraphs:
         prose = re.sub(CODE_SPAN, " ", paragraph, flags=re.S)
-        for sentence in re.split(r'[.!?…]+["”»)]*(?:\s+|$)', prose):
-            tokens = re.findall(r"[^\W\d_]+(?:['’][^\W\d_]+)*", sentence)
-            if tokens:
-                sentences += 1
-                words += len(tokens)
-                for word in tokens:
-                    count = len(vowels.findall(word))
-                    if lang == "en" and re.search(r"[^aeiouy]e$", word, re.I) and not re.search(
-                            r"[^aeiouy]le$", word, re.I):
-                        count -= 1
-                    syllables += max(1, count)
+        for tokens in _sentence_words(prose):
+            sentences += 1
+            words += len(tokens)
+            for word in tokens:
+                count = len(vowels.findall(word))
+                if lang == "en" and re.search(r"[^aeiouy]e$", word, re.I) and not re.search(
+                        r"[^aeiouy]le$", word, re.I):
+                    count -= 1
+                syllables += max(1, count)
     if not words:
         raise ValueError("--readability needs at least one word of prose per file")
     if lang == "tr":
@@ -817,7 +829,7 @@ def _mask(text: str, *, code: str = "code", quotation: str = '"".') -> str:
     return re.sub(QUOTATION, quotation, text)
 
 
-def _paste_prose(text: str) -> str:
+def _paste_prose(text: str, *, code: str = "code") -> str:
     """Keep quotations and link targets, but skip code and HTML examples."""
     if not any(mark in text for mark in ("`", "<", "~~~")):
         return text
@@ -825,8 +837,102 @@ def _paste_prose(text: str) -> str:
     edits = []
     for start, end in _kept_spans(text):
         if text[start] in "`<" and (not edits or start >= edits[-1][1]):
-            edits.append((start, end, "code"))
+            edits.append((start, end, code))
     return apply_edits(text, edits)
+
+
+_LINK_DEFINITION = re.compile(
+    r"(?<!\S)\[([^\[\]\n]+)\]:[ \t]*(?:<[^<>\n]*>|\S+)"
+    r"""(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?"""
+)
+_PROSE_LINK = re.compile(
+    r"!?\[[^\[\]]*\](?:\((?:[^()]|\([^()]*\))*\)|\[[^\[\]]*\])"
+    r"|!?\[([^\[\]]+)\]|(?i:<a\b[^<>]*>(?:[^<>]|<(?!/?a\b)[^<>]*>)*</a>)|<[^<>]+>"
+    rf"|{URL}(?<![.,;:!?…])"
+)
+
+
+def _measurement_prose(paragraphs: list[str]):
+    """Remove code, comments and links, keeping section and list boundaries."""
+    # HTML examples and comments can span several paragraphs.
+    text = _paste_prose("\n\n".join(paragraphs), code=" ")
+    references = {m[1].casefold() for m in _LINK_DEFINITION.finditer(text)}
+
+    def strip_link(match):
+        # Keep bracketed prose unless the document defines it as a shortcut link.
+        return match[0] if match[1] and match[1].casefold() not in references else " "
+
+    for paragraph in _LINK_DEFINITION.sub(" ", text).split("\n\n"):
+        yield _PROSE_LINK.sub(strip_link, paragraph).strip()
+
+
+# A noun ending in 's is usually possessive. Count 's only on common contractions.
+_CONTRACTION = re.compile(
+    r"(?:n't|'(?:ll|ve|re|d|m)|^(?:he|she|it|that|there|here|what|who|when|where|why|how|let)'s)$"
+)
+# A bare -siniz can also be a possessive (sesiniz, adresiniz).
+_SIZ = re.compile(
+    r"(?:[ıiuü]yor|[aeıiuü]r|m[ae]z|[ae]c[ae]k|m[ıiuü]ş|m[ae]l[ıi]|[dt][ae]|^m[ıiuü]|^değil|^siz)"
+    r"s(?:ınız|iniz|unuz|ünüz)$|[ryz]s(?:anız|eniz)$"
+)
+
+
+def voice(paragraphs: list[str], lang: str) -> dict:
+    lengths, words = [], []
+    dashes = parentheses = exclamations = 0
+    for paragraph in _measurement_prose(paragraphs):
+        if paragraph.startswith("#"):
+            continue
+        prose = LIST_ITEM.sub("", paragraph)
+        for tokens in _sentence_words(prose):
+            lengths.append(len(tokens))
+            words.extend(glossary_key(w, lang).replace("’", "'") for w in tokens)
+        dashes += len(re.findall(r"—|(?<=\s)(?:–|--)(?=\s)", prose))
+        parentheses += min(prose.count("("), prose.count(")"))
+        exclamations += prose.count("!")
+
+    result = {"words": len(words), "sentences": len(lengths)}
+    if len(words) < 20 or len(lengths) < 3:
+        result["message"] = "too short to measure (need at least 20 words and 3 sentences)"
+        return result
+    result.update(words_per_sentence=round(len(words) / len(lengths), 1),
+                  shortest=min(lengths), longest=max(lengths), dashes=dashes,
+                  parentheses=parentheses, exclamation_marks=exclamations)
+    if lang == "en":
+        contractions = sum(1 for w in words if _CONTRACTION.search(w))
+        people = Counter(w.partition("'")[0] for w in words)
+        result.update(contractions_per_100=round(100 * contractions / len(words), 1),
+                      i=people["i"], we=people["we"], you=people["you"])
+    elif lang == "tr":
+        result.update(
+            ben=sum(w in {"ben", "beni", "bana", "benim", "bende", "benden", "benimle"} for w in words),
+            biz=sum(1 for w in words if re.fullmatch(r"biz(?:ler)?(?:i|e|de|den|le|im|imle)?", w)),
+            siz=sum(1 for w in words if re.fullmatch(r"siz(?:ler)?(?:i|e|de|den|le|in|inle)?", w) or _SIZ.search(w)),
+        )
+    return result
+
+
+def report_voice(paths: list[str], lang: str, output: str) -> int:
+    sample, draft = (voice(texts(path), lang) for path in paths)
+    if output == "json":
+        print(json.dumps({"version": 1, "lang": lang, "sample": sample, "draft": draft}, ensure_ascii=False))
+        return 0
+    for name, data in (("sample", sample), ("draft", draft)):
+        if "message" in data:
+            print(f"{name} is {data['message']}")
+    if "message" in sample and "message" in draft:
+        return 0
+    print(f"{'':26}{'sample':>9}{'draft':>9}")
+    for key, label in (
+        ("words_per_sentence", "words per sentence"), ("shortest", "shortest sentence"),
+        ("longest", "longest sentence"), ("contractions_per_100", "contractions per 100 words"),
+        ("dashes", "dashes"), ("parentheses", "parentheses"), ("exclamation_marks", "exclamation marks"),
+        ("i", "I"), ("we", "we"), ("you", "you"), ("ben", "ben"), ("biz", "biz"), ("siz", "siz"),
+    ):
+        if key in sample or key in draft:
+            left, right = (f"{data[key]:g}" if key in data else "-" for data in (sample, draft))
+            print(f"{label:26}{left:>9}{right:>9}")
+    return 0
 
 
 def rule_matches(text: str, shapes: list, phrases: list, *, original: str | None = None):
@@ -869,8 +975,46 @@ def marks(text: str, lang: str) -> list[str]:
     return [label for label, _ in find(text, lang)]
 
 
+_SUMMARY_OR_STEP = re.compile(
+    r"\b(?:(?:in )?summary|summaries|recap|tl;?dr|in short|to sum up|steps?|özet\w*|kısaca|adım\w*)\b|^\d+[.)]\s", re.I
+)
+
+
+def _repeated_sections(paragraphs: list[str], lang: str) -> bool:
+    if not any(p.startswith("#") for p in paragraphs):
+        return False
+    sections = [[]]
+    total = skip_level = 0
+    for paragraph in _measurement_prose(paragraphs):
+        if paragraph.startswith("#"):
+            title = paragraph.lstrip("#")
+            level = len(paragraph) - len(title)
+            if not skip_level or level <= skip_level:
+                skip_level = level if _SUMMARY_OR_STEP.search(title.strip()) else 0
+            # Ignore empty titles at the start. Keep skipped sections between their neighbors.
+            if total:
+                sections.append([])
+        elif not LIST_ITEM.match(paragraph):
+            words = PROSE_WORD.findall(glossary_key(paragraph, lang))
+            total += len(words)
+            if not skip_level and not _SUMMARY_OR_STEP.match(paragraph.lstrip("*_ ")):
+                sections[-1].extend(words)
+    if total < 400 or len(sections) < 2:
+        return False
+
+    # Index -1 pairs the first section with the last. Count a run only once,
+    # even if both sections repeat the same short phrase many times.
+    runs = [{tuple(words[j:j + 5]) for j in range(len(words) - 4)} for words in sections]
+    for i, current in enumerate(runs):
+        shared = len(current & runs[i - 1])
+        shorter = min(len(sections[i]), len(sections[i - 1]))
+        if shared >= 16 and shared * 2 >= shorter - 4:
+            return True
+    return False
+
+
 def doc_marks(paragraphs: list[str], lang: str, kind: str | None) -> list[str]:
-    """Check sentence endings and length variation across a file."""
+    """Check sentence endings, length variation and repeated sections across a file."""
     profile = KIND_PROFILES.get(kind, DEFAULT_PROFILE)
     check_density = profile["density"] and lang == "tr"
     if not profile["rhythm"] and not check_density:
@@ -897,6 +1041,8 @@ def doc_marks(paragraphs: list[str], lang: str, kind: str | None) -> list[str]:
         cv = statistics.stdev(lengths) / statistics.mean(lengths)
         if cv < RHYTHM_CV_LIMIT:
             warnings.append(f"same rhythm (sentence length CV {cv:.2f})")
+    if kind in (None, "readme", "docs") and _repeated_sections(paragraphs, lang):
+        warnings.append("repeated sections")
     return warnings
 
 
@@ -2549,6 +2695,7 @@ def main() -> int | None:
     mode.add_argument("--scan", nargs="+", metavar="FILE", help="mark sentence shapes in these files instead")
     mode.add_argument("--compare", nargs=2, metavar=("OLD", "NEW"), help="check a rewrite against the original file")
     mode.add_argument("--readability", nargs="+", metavar="FILE", help="score one file or compare OLD NEW (en, tr)")
+    mode.add_argument("--voice", nargs=2, metavar=("SAMPLE", "DRAFT"), help="compare voice measurements locally")
     p.add_argument("--kind", choices=KINDS, help="override the file type inferred for each scanned path")
     p.add_argument("--format", choices=("text", "json", "github"), default="text", help="output format (github only for scans)")
     p.add_argument("--strict", action="store_true", help="exit 1 if the scan finds marks")
@@ -2564,11 +2711,11 @@ def main() -> int | None:
     if a.play is not None and not re.fullmatch(r"[a-zA-Z]{2}", a.play):
         p.error("--play needs a two-letter country code")
     try:
-        root, config = project_config(a.scan or a.compare or a.readability or [])
+        root, config = project_config(a.scan or a.compare or a.readability or a.voice or [])
         if a.test_rule is not None:
             return test_rules(root, config, a.rules, a.test_rule)
         if a.lang is None:
-            a.lang = config.get("lang", "en" if a.compare or a.readability or a.suggest else None)
+            a.lang = config.get("lang", "en" if a.compare or a.readability or a.voice or a.suggest else None)
         if not a.lang:
             p.error("provide --lang or set lang in .sasake.json")
         a.lang = base_lang(a.lang)
@@ -2581,6 +2728,10 @@ def main() -> int | None:
             _telemetry_track("check_run", {"lang": "en", "store": "false", "scan": "false", "suggest": "true"})
             suggest(a.suggest)
             return 0
+        if a.voice:
+            if a.sets or a.kind or a.strict or a.fix or a.rules or a.format == "github":
+                p.error("use --voice SAMPLE DRAFT [--lang LANG] [--format text|json]")
+            return report_voice(a.voice, a.lang, a.format)
         if a.readability:
             if len(a.readability) > 2 or a.sets or a.kind or a.strict or a.fix or a.rules or a.format != "text":
                 p.error("use --readability FILE [NEW] [--lang en|tr]")
@@ -2612,7 +2763,7 @@ def main() -> int | None:
             count = scan(paths, a.lang, a.kind, output=a.format, fix=a.fix, shapes=shapes, hints=hints)
             return 1 if a.strict and count else 0
         if not a.sets:
-            p.error("give candidate sets, --suggest WORD, --scan FILE, --compare OLD NEW or --readability FILE")
+            p.error("give candidate sets, --suggest WORD, --scan FILE, --compare OLD NEW, --readability FILE or --voice SAMPLE DRAFT")
         table = word_table(a.sets, a.lang, root, config, store=a.store, play=a.play, offline=a.offline,
                            storefront=a.storefront, region=a.region, engines=a.engines, volume=a.volume,
                            show_trends=a.trends)
