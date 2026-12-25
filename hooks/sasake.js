@@ -195,7 +195,8 @@ function isMcpWrite(tool) {
 const PASS_SCORE = 35;
 const upper = (s) => String(s || '').normalize('NFC').replace(/İ/g, 'I').replace(/ı/g, 'i').toUpperCase();
 const WORD_LINE_RE = /^\s*(?:WORD CHOICE|KELIME SEÇIMI|KELIME SECIMI)(?:\s*\([^):\n]*\))?\s*:/;
-const READ_LINE_RE = /^[ \t]*(?:COLD READ|SOĞUK OKUMA|SOGUK OKUMA)(?:\s*\([^):\n]*\))?\s*:\s*\S/;
+const READ_HEADER_RE = /^[ \t]*(?:COLD READ|SOĞUK OKUMA|SOGUK OKUMA)(?:\s*\([^):\n]*\))?\s*:/;
+const READ_LINE_RE = new RegExp(`${READ_HEADER_RE.source}\\s*\\S`);
 // Read on upper(): "pending", "TBD", "not run yet", "-", "yapılmadı".
 const EMPTY_FIELD = /^(?:[-–—.…?\s]*|(?:PENDING|TODO|TBD|SKIPPED|MISSING|NOT (?:YET )?(?:RUN|DONE)(?: YET)?|N\/A|BEKLEMEDE|YAPILMADI|YAPILACAK)[.!]*)$/;
 const PROMISE = /^(?:(?:TODO|TBD)\b|(?:PENDING|BEKLEMEDE|YAPILACAK)(?:\s*[:;,(–—-]|\s+(?:REVIEW|CHECK|APPROVAL|READ|RUN|RESULT|WORK)))/; // not "pending stays, users know it"
@@ -204,8 +205,13 @@ const TRAILER = /^\s*(?:(?:[A-Za-z]+-)+[Bb]y|Change-Id|Refs|Fixes|Closes|Resolve
 const REVIEW = '(?:REVIEW|CHECK|APPROVAL|READ|RESULT|INCELEME|KONTROL|ONAY|OKUMA)';
 const WAITING = new RegExp(`^(?:(?:[^\\s,;:]+\\s+){0,3}${REVIEW}\\s+(?:IS\\s+)?(?:STILL\\s+)?(?:PENDING|TODO|TBD|BEKLIYOR|BEKLEMEDE|YAPILACAK)|(?:AWAITING|WAITING FOR|NEEDS)\\s+(?:[^\\s,;:]+\\s+){0,3}${REVIEW})[.!]*$`);
 const isEmpty = (field) => [EMPTY_FIELD, PROMISE, WAITING].some((re) => re.test(upper(field)));
-// An arrow between two words is evidence, whatever the words are.
-const isEvidence = (text) => /[^\s-]\s*(?:→|->)\s*\S/.test(text) || (!isEmpty(text.replace(/^\s*[-*]\s+/, '')) && !TRAILER.test(text));
+// A word can itself look like a promise: "pending → waiting" or "pending: kept, the bank term".
+function isEvidence(text) {
+  if (/[^\s-]\s*(?:→|->)\s*\S/.test(text)) return true;
+  if (TRAILER.test(text)) return false;
+  const field = text.replace(/^\s*[-*]\s+/, '');
+  return /^[^:\s]+\s*:\s*(?:KEPT|RETAINED|KORUNDU|BIRAKILDI)(?=$|[\s,.;(])/.test(upper(field)) || !isEmpty(field);
+}
 // A Word choice header counts only with content: text after its colon, or a line of evidence under it.
 function hasWordNote(msg) {
   const lines = String(msg || '').split(/\r?\n/);
@@ -213,8 +219,11 @@ function hasWordNote(msg) {
   const filled = (i) => {
     const inline = lines[i].slice(lines[i].indexOf(':') + 1).trim();
     if (inline) return isEvidence(inline);
-    const next = lines[i + 1] || '';
-    return isEvidence(next.trim()) && !WORD_LINE_RE.test(upper(next)) && !READ_LINE_RE.test(upper(next));
+    const at = lines.findIndex((l, j) => j > i && l.trim());
+    const next = lines[at] || '';
+    // After an empty line only a list item or an arrow belongs to the block; a plain paragraph is the message body.
+    if (at > i + 1 && !/^\s*[-*]\s|→|->/.test(next)) return false;
+    return isEvidence(next.trim()) && !WORD_LINE_RE.test(upper(next)) && !READ_HEADER_RE.test(upper(next));
   };
   return heads.length > 0 && heads.every(filled);
 }
@@ -308,6 +317,12 @@ function shellWrites(command) {
   const cmd = Array.isArray(command) ? command.join(' ') : typeof command === 'string' ? command : '';
   if (!cmd) return [];
   const files = [...cmd.matchAll(/(?:^|[^<>&\d])>>?\s*(['"]?)([^\s'";|&<>()]+)\1/g)].map((m) => m[2]);
+  return files.concat(scriptWrites(cmd));
+}
+
+// The commit gate already knows each redirection's directory from parseShellCommands.
+function scriptWrites(cmd) {
+  const files = [];
   if (/\b(sed|perl)\s+(-\w+\s+)*-i|\btee\b|\b(cp|mv|rsync|install)\s|\bopen\(|writeFile|write_text|\.write\(/.test(cmd)) {
     // Bare names only in capitals, so words like "changelog" in a string are not taken for files.
     for (const m of cmd.matchAll(/[\w.~/@-]*[\w-]\.[a-z]{2,11}\b|[\w.~/@-]*\b(?:README|CHANGELOG|CHANGES|HISTORY|NEWS)\b(?!\.)/g)) files.push(m[0]);
@@ -620,13 +635,24 @@ function parseShellCommands(cmd) {
 }
 
 const ASSIGNMENT = /^[A-Za-z_]\w*\+?=/;
-const PREFIX = new Set(['{', '}', '!', 'if', 'then', 'elif', 'else', 'while', 'until', 'do', 'time', 'command', 'exec', 'env', 'nohup', 'noglob', 'builtin']);
+const PREFIX = new Set(['{', '}', '!', 'if', 'then', 'elif', 'else', 'while', 'until', 'do', 'time', 'command', 'exec', 'env', 'nohup', 'noglob', 'builtin', 'sudo', 'timeout']);
+const PREFIX_VALUES = new Map([
+  ['env', ['-u', '--unset']], ['sudo', ['-u', '--user', '-g', '--group']], ['timeout', ['-k', '--kill-after', '-s', '--signal']],
+]);
 const GIT_VAL_OPTS = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--super-prefix', '--exec-path', '--config-env']);
 
 // Drops what may stand before the program name: "HUSKY=0 git", "then git", "env -i A=1 git".
 function programWords(tokens) {
   let i = 0;
-  while (i < tokens.length && (PREFIX.has(tokens[i]) || ASSIGNMENT.test(tokens[i]) || (i > 0 && tokens[i].startsWith('-')))) i++;
+  while (i < tokens.length && (PREFIX.has(tokens[i]) || ASSIGNMENT.test(tokens[i]))) {
+    const prefix = tokens[i++];
+    while (tokens[i]?.startsWith('-')) {
+      const opt = tokens[i++];
+      if (opt === '--') break;
+      if (PREFIX_VALUES.get(prefix)?.includes(opt)) i++;
+    }
+    if (prefix === 'timeout') i++; // duration
+  }
   return tokens.slice(i);
 }
 
@@ -640,23 +666,35 @@ function openShells(commands) {
   });
 }
 
-function parseGitCommand({ tokens, heredoc }, baseCwd) {
+// With a variable, a substitution or braces in a path, only the shell knows the files.
+const isPlainPath = (p) => !/[$`{]/.test(p);
+// Never run a substitution to find a directory. An unknown target falls back to the session.
+const resolveDir = (base, target) => isPlainPath(target) ? path.resolve(base, target) : null;
+
+function parseGitCommand({ tokens, heredoc }, baseCwd, sessionCwd) {
   if (!tokens.length || path.basename(tokens[0]) !== 'git') return null;
-  let cmdCwd = baseCwd;
+  let dir = baseCwd;
   let i = 1;
   while (i < tokens.length) {
     const t = tokens[i];
     if (t === '--') { i++; break; }
     if (!t.startsWith('-') || t === '-') break;
-    if (t === '-C' && i + 1 < tokens.length) { cmdCwd = path.resolve(cmdCwd, tokens[++i]); i++; continue; }
-    if (t.startsWith('-C') && t.length > 2) { cmdCwd = path.resolve(cmdCwd, t.slice(2)); i++; continue; }
+    if (t.startsWith('-C') && (t.length > 2 || i + 1 < tokens.length)) {
+      dir = resolveDir(dir || sessionCwd, t.slice(2) || tokens[++i]);
+      i++;
+      continue;
+    }
     const eq = t.indexOf('=');
     const name = eq === -1 ? t : t.slice(0, eq);
     if (GIT_VAL_OPTS.has(name) && eq === -1 && i + 1 < tokens.length) i++;
     i++;
   }
   if (i >= tokens.length) return null;
-  return { subcmd: tokens[i], args: tokens.slice(i + 1), cmdCwd, heredoc };
+  // A preceding mkdir may not have run yet. Keep the future directory for relative paths,
+  // but run git in the existing repository.
+  const pathCwd = dir || sessionCwd;
+  const cmdCwd = fs.existsSync(pathCwd) ? pathCwd : findProjectRoot(pathCwd) || pathCwd;
+  return { subcmd: tokens[i], args: tokens.slice(i + 1), cmdCwd, pathCwd, unknownDir: !dir, heredoc };
 }
 
 // Reads options the way git does: values: the ones that take a value, as "-m x", "-mx", "--message x" or "--message=x".
@@ -688,25 +726,28 @@ const COMMIT_VALUES = ['-m', '--message', '-F', '--file', '-C', '--reuse-message
   '--author', '--date', '--cleanup', '--fixup', '--squash', '--trailer', '--pathspec-from-file'];
 
 // `written` maps the files this command wrote earlier to their text, or to null when only a run would tell.
-function commitDetails({ args, cmdCwd, heredoc }, rawCmd, written) {
+function commitDetails({ args, cmdCwd, pathCwd, unknownDir, heredoc }, rawCmd, written) {
   const { options, paths } = readOptions(args, COMMIT_VALUES, 'Su');
   const has = (...names) => options.some(([name]) => names.includes(name));
   const last = (...names) => (options.filter(([name]) => names.includes(name)).pop() || [])[1];
   const read = (file) => {
     if (file === '-' || file === '/dev/stdin') return heredoc === null ? rawCmd : heredoc;
-    const full = path.resolve(cmdCwd, file);
+    const full = path.resolve(pathCwd, file);
     if (written.has(full)) return written.get(full);
     return readText(full);
   };
   const messages = options.filter(([name]) => name === '-m' || name === '--message').map(([, value]) => String(value || '')
     .replace(/\$\(\s*(?:cat\s+|<\s*)(["']?)([^\s"'<>|;&()]+)\1\s*\)/g, (all, q, file) => read(file) || all));
   const file = last('-F', '--file');
+  const fixup = last('--fixup');
   const amend = has('--amend');
   const reused = last('-C', '--reuse-message') || (amend && has('--no-edit') ? 'HEAD' : undefined);
   let msg = null; // null: git opens an editor
   if (file !== undefined) msg = read(file);
   else if (messages.length) msg = messages.join('\n\n');
   else if (reused) msg = git(cmdCwd, ['log', '-1', '--format=%B', reused, '--']) || null;
+  else if (fixup && !/^(?:amend|reword):/.test(fixup) && !has('-e', '--edit')) msg = '';
+  else if (unknownDir && !args.length) msg = ''; // check a bare commit against the session's staged files
   return { msg, reused, all: has('-a', '--all'), include: has('-i', '--include'), amend, paths, dryRun: has('--dry-run', '--short', '--porcelain', '--long') };
 }
 
@@ -719,17 +760,18 @@ function writtenText({ tokens, heredoc }) {
   return tokens.slice(1).join('\n').replace(/\\n/g, '\n');
 }
 
-// A path git can match. With a variable, a substitution or braces in it, only the shell knows the files.
-const isPlainPath = (p) => !/[$`{]/.test(p);
+function gitPaths(paths, pathCwd, cmdCwd) {
+  if (!paths.length || !paths.every(isPlainPath)) return [];
+  return ['--', ...paths.map((p) => pathCwd === cmdCwd || p.startsWith(':') ? p : path.resolve(pathCwd, p))];
+}
 
 // What `git add` stages, as lists of files, null when git fails.
-function addedFiles({ args, cmdCwd }) {
+function addedFiles({ args, cmdCwd, pathCwd }) {
   const { options, paths } = readOptions(args, ['--chmod', '--pathspec-from-file']);
   const has = (...names) => options.some(([name]) => names.includes(name));
-  const known = paths.length > 0 && paths.every(isPlainPath);
   if (!paths.length && !has('-A', '--all', '-u', '--update', '-p', '--patch', '-i', '--interactive', '-e', '--edit', '--pathspec-from-file')) return [];
-  const cwd = known ? cmdCwd : repoRoot(cmdCwd);
-  const only = known ? ['--', ...paths] : [];
+  const only = gitPaths(paths, pathCwd, cmdCwd);
+  const cwd = only.length ? cmdCwd : repoRoot(cmdCwd);
   const lists = [gitFiles(cwd, ['diff', '--name-only', '-z', ...only])];
   if (!has('-u', '--update')) lists.push(gitFiles(cwd, ['ls-files', '--full-name', '--others', ...(has('-f', '--force') ? [] : ['--exclude-standard']), '-z', ...only]));
   return lists;
@@ -784,7 +826,8 @@ function onCommit(input) {
   const raw = (input.tool_input || {}).command || '';
   const cmd = Array.isArray(raw) ? raw.join(' ') : String(raw); // Codex passes argv
   if (!/\bgit\b/.test(cmd) || !/\bcommit\b/.test(cmd)) return null;
-  let shellCwd = (input.tool_input || {}).workdir || input.cwd || process.cwd();
+  const sessionCwd = (input.tool_input || {}).workdir || input.cwd || process.cwd();
+  let shellCwd = sessionCwd;
   const parsed = openShells(Array.isArray(raw) ? [{ tokens: raw.map(String), heredoc: null, writes: [] }] : parseShellCommands(cmd));
   const outer = [];
   const written = new Map();
@@ -794,26 +837,26 @@ function onCommit(input) {
   let addCmds = [];
   for (const c of parsed) {
     if (c.tokens[0] === '(') { outer.push(shellCwd); continue; }
-    if (c.tokens[0] === ')') { shellCwd = outer.pop() || shellCwd; continue; }
+    if (c.tokens[0] === ')') { if (outer.length) shellCwd = outer.pop(); continue; }
     for (const { file, append } of c.writes) {
-      const full = path.resolve(shellCwd, file);
+      const full = path.resolve(shellCwd || sessionCwd, file);
       const text = writtenText(c);
       written.set(full, text === null || !append ? text : `${(written.has(full) ? written.get(full) : readText(full)) || ''}\n${text}`);
     }
     if (c.tokens[0] === 'cd' && c.tokens[1] && c.tokens[1] !== '-' && !c.tokens[1].startsWith('-')) {
-      shellCwd = path.resolve(shellCwd, c.tokens[1]);
+      shellCwd = resolveDir(shellCwd || sessionCwd, c.tokens[1]);
       continue;
     }
-    const g = parseGitCommand(c, shellCwd);
+    const g = parseGitCommand(c, shellCwd, sessionCwd);
     if (!g) continue;
-    if (g.subcmd === 'add') addCmds.push(g);
+    if (g.subcmd === 'add' || g.subcmd === 'stage') addCmds.push(g);
     else if (g.subcmd === 'commit') {
       const details = commitDetails(g, cmd, new Map(written));
       if (details.dryRun) continue;
       const root = repoRoot(g.cmdCwd);
       const before = latest.get(root);
       if (before && details.reused === 'HEAD') details.msg = before.msg;
-      const commit = { ...details, cwd: g.cmdCwd, root, addCmds, before, stagedGone: stagedGone.has(root) };
+      const commit = { ...details, cwd: g.cmdCwd, pathCwd: g.pathCwd, root, addCmds, before, stagedGone: stagedGone.has(root) };
       commitCmds.push(commit);
       latest.set(root, commit);
       if (!details.paths.length || details.include) { stagedGone.add(root); addCmds = []; }
@@ -828,8 +871,8 @@ function onCommit(input) {
   const withoutMessages = commitCmds.flatMap(({ msg }) => (msg || '').split('\n').map((l) => l.trim()).filter((l) => l.length > 3))
     .reduce((text, l) => text.replace(new RegExp(`(^|[\\n"'])[ \\t]*${escape(l)}[ \\t]*(?=$|[\\n"'])`, 'g'), '$1'), cmd);
   // The files a commit takes, as lists; null where git fails.
-  const commitFiles = ({ all, include, amend, paths, cwd: commitCwd, addCmds: adds, before, stagedGone: gone }) => {
-    const only = paths.length && paths.every(isPlainPath) ? ['--', ...paths] : [];
+  const commitFiles = ({ all, include, amend, paths, cwd: commitCwd, pathCwd, addCmds: adds, before, stagedGone: gone }) => {
+    const only = gitPaths(paths, pathCwd, commitCwd);
     // With paths and no -i, git commits those files alone, staged or not.
     const alone = only.length > 0 && !include;
     const lists = alone ? (adds.length ? [gitFiles(commitCwd, ['ls-files', '--full-name', '--others', '--exclude-standard', '-z', ...only])] : [])
@@ -839,8 +882,8 @@ function onCommit(input) {
     if (amend) lists.push(...(before ? commitFiles(before) : [headFiles(commitCwd)]));
     // Files this command writes before it commits: git does not show them yet.
     const prefix = git(commitCwd, ['rev-parse', '--show-prefix']).trim();
-    const takes = [...(all || paths.length ? [{ paths, cwd: commitCwd }] : []), ...(alone ? [] : adds).map((a) => ({ paths: readOptions(a.args, []).paths, cwd: a.cmdCwd }))];
-    const writes = takes.length ? new Set([...written.keys(), ...shellWrites(withoutMessages).map((f) => path.resolve(commitCwd, f))]) : [];
+    const takes = [...(all || paths.length ? [{ paths, cwd: pathCwd }] : []), ...(alone ? [] : adds).map((a) => ({ paths: readOptions(a.args, []).paths, cwd: a.pathCwd }))];
+    const writes = takes.length ? new Set([...written.keys(), ...scriptWrites(withoutMessages).map((f) => path.resolve(pathCwd, f))]) : [];
     lists.push([...writes].filter((file) => takes.some((t) => covers(t, file)))
       .map((file) => path.posix.normalize(prefix + path.relative(commitCwd, file).replace(/\\/g, '/'))).filter((rel) => rel && !rel.startsWith('..')));
     return lists;

@@ -190,6 +190,39 @@ test('Word choice evidence: a promise is not evidence, a word that looks like a 
   r.done();
 });
 
+test('Word choice can explain why a word like pending or todo was kept', (t) => {
+  const r = repo();
+  t.after(r.done);
+  r.stage('README.md', 'Hello\n');
+  for (const line of ['- pending: kept, the bank term (5.02)', '- todo: kept, the label on the list',
+    '- TODO: retained as the command name (4.21)', '- pending stays, users know it']) {
+    assert.strictEqual(r.gate(`docs\n\nWord choice (en):\n${line}\n${READ}`), null, line);
+  }
+  assert.strictEqual(r.gate('İşlemler\n\nKELİME SEÇİMİ (tr):\n- beklemede: korundu, banka terimi (5,02)\nSoğuk okuma (tr): İpek, 1 tur, GEÇTİ, 41/50'), null);
+  assert.strictEqual(r.gate(`İşlemler\n\nKelime seçimi (tr):\n- yapılacak: bırakıldı, liste adı\n${READ}`), null);
+});
+
+test('Word choice allows blank lines before the first evidence line', (t) => {
+  const r = repo();
+  t.after(r.done);
+  r.stage('README.md', 'Hello\n');
+  assert.strictEqual(r.gate(`docs\n\nWord choice (en):\n\n- utilize → use (3.75 → 5.81)\n${READ}`), null);
+  assert.strictEqual(r.gate('Yazım\r\n\r\nKelime seçimi (tr):\r\n \t\r\n\r\n- ileti → mesaj\r\nSoğuk okuma: İpek, 1 tur, GEÇTİ, 41/50'), null);
+});
+
+test('blank lines do not turn a promise, a trailer or another header into evidence', (t) => {
+  const r = repo();
+  t.after(r.done);
+  r.stage('README.md', 'Hello\n');
+  for (const line of ['- pending', '- todo: write later', '- pending: review tomorrow', '- TBD: fill in',
+    '- beklemede', '- yapılacak: sonra yaz', '- YAPILMADI', 'Signed-off-by: Sam <sam@example.org>',
+    'Kelime seçimi (tr):\n- ileti → mesaj', 'Soğuk okuma (tr): İpek, 1 tur, GEÇTİ, 41/50', 'Cold read:', 'Soğuk okuma (tr):', '',
+    'This change moves the details to docs.']) {
+    assert.match(r.gate(`docs\n\n${READ}\nWord choice (en):\n\n${line}\n`) || '', /no "Word choice/, line);
+  }
+  assert.match(r.gate(`docs\n\nWord choice (en):\n- todo: write later\n${READ}`) || '', /no "Word choice/);
+});
+
 // Windows does not run a shell script named git from PATH.
 test('the agent gate also holds a commit when git cannot list unstaged or new files', { skip: process.platform === 'win32' && 'needs a fake git on PATH' }, () => {
   const { run } = require('../hooks/sasake.js');
@@ -303,6 +336,42 @@ test('without ps, the author date tells an amend from a second commit in the sam
   r.done();
 });
 
+for (const command of ['git commit --fixup HEAD', 'git commit --fixup=HEAD', 'timeout 60 git commit -m docs',
+  'sudo git commit -m docs', 'env -u GIT_EDITOR git commit -m docs',
+  'cd "$(git rev-parse --show-toplevel)" && git add -A && git commit -m docs',
+  'git -C "$(git rev-parse --show-toplevel)" commit -m docs', 'git -C "$(pwd)" commit',
+  'cd "$REPO_ROOT" && git commit -m docs', 'git -C"$REPO_ROOT" commit -m docs']) {
+  test(`the agent gate checks the staged files for ${command}`, (t) => {
+    const { run } = require('../hooks/sasake.js');
+    const r = repo();
+    t.after(r.done);
+    const gate = () => run('commit', JSON.stringify({ cwd: r.dir, tool_input: { command } }));
+    r.stage('a.js', '0\n');
+    r.g('commit', '-q', '--no-verify', '-m', 'base');
+    r.stage('a.js', '1\n');
+    assert.strictEqual(gate(), null, 'code only');
+    r.stage('README.md', 'Hi\n');
+    const held = gate()?.hookSpecificOutput;
+    assert.strictEqual(held?.permissionDecision, 'deny', command);
+    assert.match(held.permissionDecisionReason, /README\.md/);
+  });
+}
+
+test('the agent gate follows a write inside a directory that does not exist yet', (t) => {
+  const { run } = require('../hooks/sasake.js');
+  const r = repo();
+  t.after(r.done);
+  const gate = (command) => run('commit', JSON.stringify({ cwd: r.dir, tool_input: { command } }));
+  const held = gate('mkdir -p docs && cd docs && echo hi > guide.md && git add guide.md && git commit -m docs');
+  assert.strictEqual(held?.hookSpecificOutput.permissionDecision, 'deny');
+  assert.match(held.hookSpecificOutput.permissionDecisionReason, /docs\/guide\.md/);
+  fs.writeFileSync(path.join(r.dir, 'README.md'), 'Unrelated\n');
+  assert.strictEqual(gate('mkdir -p src && cd src && echo hi > a.js && git add . && git commit -m code'), null);
+  assert.strictEqual(gate('mkdir -p docs && cd docs && echo hi > guide.md && git add a.js && git commit -m code'), null);
+  assert.strictEqual(gate('echo hi > guide.md && mkdir -p docs && cd docs && echo hi > a.js && git add . && git commit -m code'), null);
+  assert.ok(!fs.existsSync(path.join(r.dir, 'docs')));
+});
+
 test('the agent gate reads a commit command the way the shell does', () => {
   const { run } = require('../hooks/sasake.js');
   const ok = `${WORD}\n${READ}`;
@@ -317,6 +386,18 @@ test('the agent gate reads a commit command the way the shell does', () => {
     [['README.md'], [], `MSG=$(cat <<'EOF'\ndocs\n\n${ok}\nEOF\n)\ngit commit -m "$MSG"`, false],
     [[], ['README.md', 'a.js'], 'git add a.js && git commit -m "refactor: x"', false],
     [[], ['README.md', 'a.js'], 'git add README.md && git commit -m docs', true],
+    [[], ['README.md', 'a.js'], 'git stage README.md && git commit -m docs', true],
+    [[], ['README.md', 'a.js'], 'git stage a.js && git commit -m code', false],
+    [[], ['README.md'], 'cd "$(git rev-parse --show-toplevel)" && git add -A && git commit -m docs', true],
+    [['README.md'], ['a.js'], 'cd "$REPO_ROOT" && git commit -m code a.js', false],
+    [['README.md'], [], `git -C "$REPO_ROOT" commit -m "docs\n\n${ok}"`, false],
+    [['README.md'], [], `git commit --fixup HEAD -m "${ok}"`, false],
+    [['README.md'], [], 'git commit --fixup=amend:HEAD', false],
+    [['README.md'], [], 'git commit --fixup=reword:HEAD', false],
+    [['README.md'], [], 'git commit --fixup HEAD --edit', false],
+    [['README.md'], [], 'timeout 60 echo git commit -m docs', false],
+    [['README.md'], [], 'env -u GIT_EDITOR echo git commit -m docs', false],
+    [['README.md'], [], 'sudo echo git commit -m docs', false],
     [[], ['README.md', 'a.js'], 'F=README.md; git add "$F" && git commit -m docs', true],
     [[], ['README.md', 'a.js'], 'for f in README.md a.js; do git add "$f"; done; git commit -m docs', true],
     [[], ['README.md', 'a.js'], `git add README.md && git commit -m "docs\n\n${ok}" && git add a.js && git commit -m code`, false],
