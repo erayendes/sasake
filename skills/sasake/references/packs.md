@@ -22,6 +22,7 @@ Each pack is a plain Python file in [packs/](../packs/). It holds:
 | `en` | yes, English | The English shapes and stock phrases in [sentences.md](sentences.md). |
 | `tr` | yes, Turkish | The Turkish shapes, stock phrases and TDK spelling rules in [sentences.md](sentences.md). |
 | `docs` | yes, for `readme`, `docs` and `ui` | Link text that says nothing, such as "click here" or "read more". |
+| `doc_history` | yes, for `readme` and `docs` | Explanations of what a feature replaced in English and Turkish. |
 | `ui` | yes, for `ui` | An error message that gives no cause or is only a code, "Invalid" with no rule, an instruction that names a control only by its color or place, and long strings in all caps. See [ui-copy.md](ui-copy.md). |
 | `store` | yes, for `store` | Claims that stores reject or readers distrust, such as "#1", "best app" or "top-rated app"; "free", a price or a percent discount in the name, subtitle or title; a listing that opens with "Welcome to"; "app" or "free" as a term in the keywords field. See [store.md](store.md). |
 | `inclusive` | no | English and Turkish words that leave people out or assume a gender, each with a neutral word to use instead. |
@@ -34,7 +35,7 @@ The text kind comes from the file path, or from `--kind`. It picks the packs tha
 
 | Kind | Packs on top of `any` and the language pack | Checks it leaves out |
 |---|---|---|
-| `readme`, `docs` | `docs` | none |
+| `readme`, `docs` | `docs`, `doc_history` | none |
 | `changelog`, `commit` | none | none |
 | `store` | `store` | same rhythm (fields are short); adds field limits and repeated keywords |
 | `ui` | `docs`, `ui` | same rhythm and long sentences (strings are short) |

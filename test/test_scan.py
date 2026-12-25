@@ -43,6 +43,55 @@ class ScanCases(unittest.TestCase):
                     with self.subTest(lang=lang, label=case["label"], miss=text):
                         self.assertFalse(has(labels(text, lang), case["label"]), labels(text, lang))
 
+    def test_english_reference_examples_marked(self):
+        path = ROOT / "skills/sasake/references/examples-en.md"
+        examples = []
+        machine_like = False
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if not line.startswith("|"):
+                machine_like = False
+            elif line.startswith("| Machine-like |"):
+                machine_like = True
+            elif machine_like and line.startswith("| "):
+                examples.append(line.split("|")[1].strip())
+        # Count each row once, both before and after the paragraph threshold.
+        self.assertGreaterEqual(sum(bool(check.find(text, "en")) for text in examples), 117)
+        self.assertGreaterEqual(sum(bool(scan(text, "en")) for text in examples), 69)
+
+    def test_english_openers_and_hedges_need_a_second_mark(self):
+        for text, label in (
+            ("I'm not saying documentation does not matter.", "unasked objection"),
+            ("A tempting approach would be to restart the service.", "unasked objection"),
+            ("Experts believe daily practice helps.", "unnamed source"),
+            ("Studies show that practice helps.", "unnamed source"),
+            ("The change may potentially help.", "double hedge"),
+            ("Furthermore, exports include dates.", "stock phrase"),
+            ("Moreover, exports include dates.", "stock phrase"),
+            ("Thank you for your patience and understanding.", "stock phrase"),
+            ("We reply in a timely manner.", "stock phrase"),
+            ("As previously mentioned, the trial lasts a week.", "stock phrase"),
+            ("Let's be honest, nobody reads a long form.", "stock phrase"),
+            ("We'll be honest: the old design was slow.", "stock phrase"),
+        ):
+            with self.subTest(text=text):
+                found = check.find(text, "en")
+                self.assertEqual([level for _, level in found], ["cap"])
+                mark = found[0][0]
+                self.assertTrue(has([mark], label), mark)
+                self.assertEqual(scan(text, "en"), [])
+                paragraph = text + " Just tap Save."
+                self.assertEqual(scan(paragraph, "en"), [(paragraph, {mark: "cap", "filler word": "cap"})])
+
+    def test_english_stock_phrases_and_verdicts_warn_alone(self):
+        for text in (
+            "We're thrilled to announce offline search.", "We're excited to announce shared lists.",
+            "We apologize for any inconvenience.", "Your satisfaction is our top priority.",
+            "I hope this email finds you well.", "I wanted to reach out.",
+            "That is the real win.", "Here is why that matters.",
+        ):
+            with self.subTest(text=text):
+                self.assertTrue(scan(text, "en"))
+
     def test_negation_lists_and_leading_contrast_warn_alone(self):
         for lang, text, label in (
             ("en", "No ads, no tracking.", "negation list"),

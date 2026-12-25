@@ -174,7 +174,7 @@ class PackTests(unittest.TestCase):
             self.assertEqual(check.find(technical_miss, "en", rules), [], technical_miss)
 
     def test_owned_pack_shape_labels_resolve_in_sentences_md(self):
-        for pack_name in ("any", "docs", "en", "tr"):
+        for pack_name in ("any", "docs", "doc_history", "en", "tr"):
             for _, label, _ in packs.BUILTINS[pack_name].SHAPES:
                 with self.subTest(pack=pack_name, label=label):
                     self.assertIn("| Pattern |", check.explain_pattern(label))

@@ -26,18 +26,24 @@ The word check measures one word at a time. A sentence made of common words can 
 | Colon reveal | The best part: … / En güzeli: … | Ban | Write a plain sentence |
 | Dash as a pause | — / -- | Ban (in short text, 1-2 per page; Cap for --) | Period, comma or parentheses |
 | Empty opener or frame | in today's … world; whether you're X or Y; when it comes to / günümüzün … dünyasında; … söz konusu olduğunda | Ban | Start with the subject |
-| Tidy closer | a quotable last line that could close any page | Ban | End on a fact or the action |
+| Tidy closer | That's the real win, That is the real win, Here is why that matters, X reimagined | Ban | End on a fact or the action |
+| Unasked objection | I'm not saying …, A tempting approach would be to … | Cap | Give the advice directly |
 | Dodging "is" and "has" | serves as, boasts / olarak hizmet verir, -e sahiptir | Cap | Use is/has, or the real verb |
 | Abstract subject | the app lets you, enables / uygulama … olanak tanır, imkân sunar | Cap | Make the reader the subject: you can / …yapabilirsiniz |
 | Reflexive threes | three adjectives, three benefits | Cap | As many as the facts |
 | Hype words | seamless, unlock, elevate, journey / kesintisiz, deneyim, yolculuk, dönüştürün | Cap | The fact behind the word |
+| Stock announcement | We're thrilled to announce, We're excited to unveil | Ban | Name what changed |
+| Empty promise | Designed with you in mind, Your satisfaction is our top priority | Ban | Give one concrete example |
 | Synonym cycling | one thing, several names on one page | Cap | Pick one word and repeat it |
 | Same rhythm | every sentence the same length | Cap (a whole-file warning when sentence lengths barely vary) | Let each sentence be as long as its thought |
 | Roundabout opener | It is worth noting that; it should be noted that; as far as X is concerned; the thing is | Ban | Start with the point |
+| Email opener | Dear valued customer, I hope this email finds you well, I wanted to reach out | Ban | Start with the request |
+| Stock apology | We apologize for any inconvenience | Ban | Say what went wrong |
 | Same opening word | three sentences in a row that start with the same word: You can… You can… You can… | Cap | Merge them into one sentence or a list |
 | Stacked qualifiers | very truly; incredibly, extremely; highly robust and scalable; powerful, intuitive and flexible | Ban | Keep one word, or give the fact behind it |
 | Chatbot leftover | I hope this helps; Certainly!; Great question; As an AI, I… / Elbette! İşte düzenlediğim … | Ban | Delete it; start with the requested text |
 | Text about itself | In this guide, we will…; Let's dive in; Below you will find…; This section explains… | Ban (Cap for "This section explains") | Start with the content |
+| Version history | was added to replace the old approach / eski yöntemin yerini almak için eklendi | Ban (docs, readme) | Say what it does now |
 | Mixed quotes | ’ next to ' in one paragraph; "…” or “…" | Ban | Use one quote style for the whole file |
 | Decorative bold | **bold** on two or more lowercase words in one sentence | Ban | Bold only what the reader must not miss, or nothing |
 | Passive voice | is/was/been + past participle: your files are uploaded | Cap | Name who does it: the app uploads your files |
@@ -58,11 +64,11 @@ The word check measures one word at a time. A sentence made of common words can 
 | Padded article | büyük bir önem taşır | Cap | Drop bir or describe the effect |
 | Inflated role | kritik bir rol oynar | Cap | Explain what changes |
 | Reporting clause | göstermektedir ki … | Cap | Lead with the finding |
-| Unnamed source | uzmanlar belirtiyor ki … | Cap | Cite the source or remove the claim |
+| Unnamed source | Experts believe, Studies show / uzmanlar belirtiyor ki … | Cap | Cite the source or remove the claim |
 | Restated consequence | Bu da … anlamına gelir | Cap | State the consequence directly |
 | Repeated noun | bir araç ekledik, bu araç … | Cap | Put the description before the noun |
 | Editorial tail | gözler önüne sermektedir | Cap | End with the evidence |
-| Double hedge | … olabilme ihtimali bulunmaktadır | Cap | Express uncertainty once |
+| Double hedge | may potentially / … olabilme ihtimali bulunmaktadır | Cap | Express uncertainty once |
 | Repeated opening | Siz … Siz … Siz … | Cap | Drop subjects already expressed by the verb |
 | Translated greeting | Mutlu pazartesiler! | Cap | Use a natural greeting |
 | Translated question | Kim açtı, kim sildi görün | Cap | Use kimin … yaptığını |
@@ -70,7 +76,7 @@ The word check measures one word at a time. A sentence made of common words can 
 | Translated sharing instruction | WhatsApp'ta gönderin | Cap | Use the case required by the action |
 | English punctuation | …, ve … / %8.5 / 14:30 / 25% / 2024–2026 / 1,500 kişi | Cap | Use Turkish conjunction, time (14.30), hyphen and decimal conventions |
 | Announced emphasis | Şunu belirtmek gerekir ki … | Ban | State the fact directly |
-| Padded transition | bu bağlamda, buna ek olarak | Cap | Keep the link only when it adds meaning |
+| Padded transition | Additionally, Furthermore, Moreover / bu bağlamda, buna ek olarak | Cap | Keep the link only when it adds meaning |
 | Inflated emphasis | son derece, oldukça önemli | Cap | Give the measure or consequence |
 | De/da attached | yada, hemde, yinede, bilede, Bende geldim, Ankara'dada, gelecekde | Ban | Write the conjunction apart: ya da, hem de, yine de, ben de |
 | Suffix written apart | Ankara' da, Drive’ dan, Ali' ye, sayesin de | Ban | Join the suffix to the apostrophe: Ankara'da, sayesinde |
