@@ -1,5 +1,6 @@
 ---
 name: sasake
+argument-hint: "[words|scan|compare|read|voice|help]"
 description: Simple words, with evidence, for every text end users read, in every language. Use when writing or editing UI strings (Localizable.xcstrings, strings.xml, .arb, i18n/locales JSON), changelogs and release notes, App Store / Google Play "What's New", descriptions and metadata (fastlane), READMEs and docs/, website copy, notifications, emails, error and permission messages. Also when the user says sasake, "plain language", "simpler words", "copy", "microcopy".
 ---
 
@@ -15,6 +16,19 @@ Each text type has its own job and its own limits: buttons, errors, empty states
 Out of scope: code, code comments, internal notes.
 
 Check **only the languages written or changed in this task.** A Turkish text runs `--lang tr` and nothing else; other localizations stay untouched unless they change too.
+
+## Commands
+
+When the user types `/sasake` or `/sasake:sasake` with one of these words first, do only that job, show the result and stop. Change no file unless the user asks. With no word, or with any other text, follow the steps below.
+
+- `words "a|b"`: compare the words (step 3) and name the winner. If the user gives one word, add 1-3 common alternatives yourself.
+- `scan <file>...`: run `--scan` (step 6) and suggest a rewrite for each marked sentence.
+- `compare <old> <new>`: run `--compare` with `--changes` (step 5) and explain each error and warning.
+- `read <file or text>`: get one round of the cold read (step 7) and show the findings and the score.
+- `voice <sample> <draft>`: run `--voice` ([references/voice.md](references/voice.md)) and say where the draft differs from the sample.
+- `help`: list these commands, one line each, in the user's language.
+
+Take the language from the text and pass it as `--lang`. If a file or a word is missing, ask for it.
 
 ## Steps
 

@@ -45,6 +45,17 @@ Word choice (en):
 Cold read (en): codex, 1 round, PASSED, 44/50
 ```
 
+In Claude Code, you can also ask sasake to do one job at a time:
+
+| Command | What you get |
+|---|---|
+| `/sasake:sasake words "utilize\|use"` | The word people use most |
+| `/sasake:sasake scan README.md` | Sentences that sound machine-written, with a rewrite for each |
+| `/sasake:sasake compare old.md new.md` | What a rewrite changed |
+| `/sasake:sasake read README.md` | A cold read with a score out of 50 |
+| `/sasake:sasake voice sample.md draft.md` | How a draft differs from your own writing |
+| `/sasake:sasake help` | This list |
+
 ## Install
 
 | Agent | How |
