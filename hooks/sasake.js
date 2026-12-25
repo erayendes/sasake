@@ -195,6 +195,7 @@ function isMcpWrite(tool) {
 const PASS_SCORE = 35;
 const upper = (s) => String(s || '').normalize('NFC').replace(/İ/g, 'I').replace(/ı/g, 'i').toUpperCase();
 const WORD_LINE_RE = /^\s*(?:WORD CHOICE|KELIME SEÇIMI|KELIME SECIMI)(?:\s*\([^):\n]*\))?\s*:/;
+const WORDPLAY_NOTE_RE = /^(?:WORDPLAY(?:\s*\([^):\n]*\))?\s*:|SOURCE APPROVED\s*\([^):\n]*\)\s*:\s*OWNER)$/;
 const READ_HEADER_RE = /^[ \t]*(?:COLD READ|SOĞUK OKUMA|SOGUK OKUMA)(?:\s*\([^):\n]*\))?\s*:/;
 const READ_LINE_RE = new RegExp(`${READ_HEADER_RE.source}\\s*\\S`);
 // Read on upper(): "pending", "TBD", "not run yet", "-", "yapılmadı".
@@ -223,7 +224,8 @@ function hasWordNote(msg) {
     const next = lines[at] || '';
     // After an empty line only a list item or an arrow belongs to the block; a plain paragraph is the message body.
     if (at > i + 1 && !/^\s*[-*]\s|→|->/.test(next)) return false;
-    return isEvidence(next.trim()) && !WORD_LINE_RE.test(upper(next)) && !READ_HEADER_RE.test(upper(next));
+    const header = upper(next.trim());
+    return isEvidence(next.trim()) && !WORD_LINE_RE.test(header) && !READ_HEADER_RE.test(header) && !WORDPLAY_NOTE_RE.test(header);
   };
   return heads.length > 0 && heads.every(filled);
 }

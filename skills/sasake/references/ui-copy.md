@@ -179,6 +179,8 @@ Every error answers two questions: what happened, and what the reader can do now
 
 The project's voice stays the same; the tone follows the reader's moment and what is at stake.
 
+Never use [wordplay](wordplay.md) in errors, payments, permissions and legal text.
+
 - **Routine task, reader in a hurry:** the fewest words. "Saved", "Kaydedildi".
 - **First use, reader unsure:** explain one step at a time, in full sentences.
 - **Error, reader stuck:** calm and plain. Say the problem first, then the way out. No jokes, no exclamation marks.

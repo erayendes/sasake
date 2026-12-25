@@ -15,6 +15,8 @@ The word check measures one word at a time. A sentence made of common words can 
 
 **Ban:** a sign even once. **Cap:** fine once, a sign when it repeats or two meet in one paragraph.
 
+Use a heading or list when readers need to find steps, options or a reference. The two rules about headings and lists have no scan mark.
+
 | Pattern | Shape (en / tr) | Kind | Fix |
 |---|---|---|---|
 | Contrast reveal | not X, but Y; not just X / X değil, Y; sadece X değil, aynı zamanda Y | Ban | Say Y with its reason |
@@ -45,6 +47,8 @@ The word check measures one word at a time. A sentence made of common words can 
 | Citation code | `:contentReference[oaicite:2]{index=2}` | Ban | Cite the source directly |
 | Unfilled placeholder | `[Your Name]`, `[Company Email]` / `[Adınız]`, `[Şirket Adı]` | Ban | Fill in the actual name or address |
 | Text about itself | In this guide, we will…; Let's dive in; Below you will find…; This section explains… | Ban (Cap for "This section explains") | Start with the content |
+| Unneeded heading or list | two or three sentences split into sections or bullets | Ban | Keep them in one paragraph |
+| Heading repeated in the first sentence | Performance → Performance matters. / Performans → Performans önemlidir. | Ban | Start with the content |
 | Version history | was added to replace the old approach / eski yöntemin yerini almak için eklendi | Ban (docs, readme) | Say what it does now |
 | Mixed quotes | ’ next to ' in one paragraph; "…” or “…" | Ban | Use one quote style for the whole file |
 | Invisible character | a stray zero-width space (U+200B) or a BOM inside a word | Ban | Remove only the stray character |
@@ -98,7 +102,7 @@ The shapes are signs, not a full list. A sentence that matches none of them can 
 
 ## Packs
 
-The scan reads the rows above from packs: the English rows from [packs/en.py](../packs/en.py), the Turkish rows from [packs/tr.py](../packs/tr.py), and the dash and question rows from [packs/any.py](../packs/any.py). Each pack keeps sentences that must and must not get each mark, and `--test-rule` checks them. [packs.md](packs.md) lists every pack and shows how to turn one on or off.
+The scan reads its patterns from packs: the English rows from [packs/en.py](../packs/en.py), the Turkish rows from [packs/tr.py](../packs/tr.py), and the dash and question rows from [packs/any.py](../packs/any.py). Each pack keeps sentences that must and must not get each mark, and `--test-rule` checks them. [packs.md](packs.md) lists every pack and shows how to turn one on or off.
 
 ## Text types
 

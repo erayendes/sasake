@@ -13,6 +13,8 @@ const HOOK = path.join(__dirname, '..', 'hooks', 'sasake.js');
 const CLI = path.join(__dirname, '..', 'cli', 'sasake.js');
 const READ = 'Cold read (en): fresh subagent, 1 round, PASSED, 41/50';
 const WORD = 'Word choice (en):\n- utilize → use (3.75 → 5.81)';
+const PLAY = 'Wordplay (tr):\n- Aklınızda tutmayın, not tutun. → Hatırlamak için yazın; rahatlatıcı';
+const APPROVED = 'Source approved (tr): owner';
 
 function repo() {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sasake-gate-')));
@@ -37,6 +39,100 @@ test('an empty Word choice block is missing, not present', () => {
     assert.strictEqual(r.gate(msg), null, JSON.stringify(msg));
   }
   r.done();
+});
+
+test('Source approved and Wordplay fit beside the usual evidence without being required', (t) => {
+  const r = repo();
+  t.after(r.done);
+  r.stage('README.md', 'Aklınızda tutmayın, not tutun.\nTake a note. Take a load off your mind.\n');
+  const en = 'Wordplay (en):\n- Take a note. Take a load off your mind. → Write it down; reassuring';
+  for (const extra of [`${APPROVED}\n${PLAY}\n${en}`, PLAY, '']) {
+    assert.strictEqual(r.gate(`docs\n\n${WORD}\n${READ}\n${extra}`), null, extra);
+  }
+  assert.match(r.gate(`docs\n\n${WORD}\n${APPROVED}\n${PLAY}`) || '', /no "Cold read/);
+  for (const line of ['Wordplay: kept, the name of the game', 'Source approved → Source confirmed', '- sözcük oyunu → kelime oyunu']) {
+    assert.strictEqual(r.gate(`docs\n\nWord choice:\n${line}\n${READ}`), null, line);
+  }
+});
+
+test('Wordplay alone cannot supply missing or empty Word choice evidence', (t) => {
+  const r = repo();
+  t.after(r.done);
+  r.stage('README.md', 'Aklınızda tutmayın, not tutun.\n');
+  for (const block of [PLAY, `${READ}\n${PLAY}`, `${READ}\nWord choice (tr):\n${PLAY}`,
+    `${READ}\nWord choice:\nWordplay:\n- Take a note. → Write it down; light`,
+    `${READ}\nWord choice (tr):\n${APPROVED}\n${PLAY}`]) {
+    assert.match(r.gate(`docs\n\n${block}`) || '', /no "Word choice/, block);
+  }
+});
+
+test('Source approved cannot fill an empty Word choice block in another language', (t) => {
+  const r = repo();
+  t.after(r.done);
+  r.stage('README.md', 'İzinleri ayarlayın.\n');
+  const msg = `docs\n\n${WORD}\n${READ}\nKELİME SEÇİMİ (tr):\r\n  ${APPROVED}`;
+  assert.match(r.gate(msg) || '', /no "Word choice/);
+});
+
+const reference = (file) => fs.readFileSync(path.join(__dirname, '..', 'skills', 'sasake', 'references', file), 'utf8').replace(/\r\n/g, '\n');
+
+test('wordplay needs a fresh yes for a changed source and stays out of sensitive copy', () => {
+  const guide = reference('wordplay.md');
+  assert.match(guide, /single language.*skip the approval/i);
+  assert.match(guide, /clear yes in the chat to that exact text/i);
+  assert.match(guide, /source changes.*new yes/i);
+  for (const file of ['wordplay.md', 'ui-copy.md']) {
+    assert.match(reference(file), /errors, payments, permissions and legal text/i, file);
+  }
+});
+
+test('the separate reader gets only the style rules and final lines and answers three questions', () => {
+  assert.ok(reference('cold-read.md').includes('wordplay.md#a-separate-cold-read'));
+  const prompt = reference('wordplay.md').split('```text\n')[1].split('```')[0];
+  assert.ok(prompt);
+  assert.deepStrictEqual(prompt.match(/\[[^\]]+\]/g), ['[project style rules]', '[final lines]']);
+  assert.match(prompt, /what does it mean/i);
+  assert.match(prompt, /play on words/i);
+  assert.match(prompt, /odd or offensive/i);
+  assert.doesNotMatch(prompt, /sasake|draft|source|joke|score|rejected/i);
+});
+
+test('the owner sees the source, a different play on words and a plain fallback in the summary', () => {
+  const guide = reference('wordplay.md');
+  assert.ok(guide.includes(APPROVED));
+  assert.match(guide, /git log --grep/);
+  for (const [lang, result] of [['tr', 'korundu'], ['en', 'farklı'], ['de', 'düz']]) {
+    const row = guide.split('\n').find((line) => line.startsWith(`| ${lang} |`));
+    assert.ok(row, lang);
+    const cells = row.split('|').slice(1, -1).map((s) => s.trim());
+    assert.strictEqual(cells.length, 4);
+    assert.ok(cells[1] && cells[2] && cells[3].includes(result), row);
+    const mark = `Wordplay (${lang}):\n- ${cells[1]} → `;
+    assert.strictEqual(guide.includes(mark), lang !== 'de', row);
+  }
+});
+
+test('voice learning distinguishes what the owner wrote from approval and pasted text', () => {
+  const voice = reference('voice.md');
+  assert.match(voice, /copy the owner types in (the )?chat/i);
+  assert.match(voice, /only the words (the owner|they) change/i);
+  assert.match(voice, /leave out.*approved.*pasted/i);
+  assert.match(voice, /unsure.*(ask|leave it out)/i);
+});
+
+test('the voice note records the kind and frequency of wordplay and lets the owner stop learning', () => {
+  const voice = reference('voice.md');
+  assert.match(voice, /^\| Wordplay \| .*kind.*how often/m);
+  assert.match(voice, /^- Wordplay: /m);
+  assert.match(voice, /Learning: off/);
+});
+
+test('the two rules about headings and lists are writing advice only', () => {
+  const rules = reference('sentences.md');
+  assert.match(rules, /^\| [^|]*heading or list \| .*two or three sentences.*\| Ban \| .*paragraph/im);
+  assert.match(rules, /steps.*options.*reference/i);
+  assert.match(rules, /^\| [^|]*heading [^|]*\| .*Performance matters\..*Performans.*\| Ban \| .*content/im);
+  assert.match(rules, /heading.*list.*no scan mark/i);
 });
 
 test('a Cold read line that is a placeholder or an impossible score fails', () => {
