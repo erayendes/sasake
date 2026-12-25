@@ -42,9 +42,12 @@ The word check measures one word at a time. A sentence made of common words can 
 | Same opening word | three sentences in a row that start with the same word: You can… You can… You can… | Cap | Merge them into one sentence or a list |
 | Stacked qualifiers | very truly; incredibly, extremely; highly robust and scalable; powerful, intuitive and flexible | Ban | Keep one word, or give the fact behind it |
 | Chatbot leftover | I hope this helps; Certainly!; Great question; As an AI, I… / Elbette! İşte düzenlediğim … | Ban | Delete it; start with the requested text |
+| Citation code | `:contentReference[oaicite:2]{index=2}` | Ban | Cite the source directly |
+| Unfilled placeholder | `[Your Name]`, `[Company Email]` / `[Adınız]`, `[Şirket Adı]` | Ban | Fill in the actual name or address |
 | Text about itself | In this guide, we will…; Let's dive in; Below you will find…; This section explains… | Ban (Cap for "This section explains") | Start with the content |
 | Version history | was added to replace the old approach / eski yöntemin yerini almak için eklendi | Ban (docs, readme) | Say what it does now |
 | Mixed quotes | ’ next to ' in one paragraph; "…” or “…" | Ban | Use one quote style for the whole file |
+| Invisible character | a stray zero-width space (U+200B) or a BOM inside a word | Ban | Remove only the stray character |
 | Decorative bold | **bold** on two or more lowercase words in one sentence | Ban | Bold only what the reader must not miss, or nothing |
 | Passive voice | is/was/been + past participle: your files are uploaded | Cap | Name who does it: the app uploads your files |
 | Filler word | just, really, actually, basically, simply, literally, extremely, quite, significantly; Importantly, | Cap | Delete it; keep it only if the meaning changes |
@@ -52,6 +55,7 @@ The word check measures one word at a time. A sentence made of common words can 
 | Starts with so | So let's look at… / So, here is… | Cap | Drop So or join with the previous sentence |
 | Repeated word | the the, to to / ve ve, ama ama | Ban | Delete the duplicated word |
 | Meaningless link text | Click here, Tap here, Read more, Learn more / Buraya tıklayın, Daha fazla öğren | Ban (readme, docs, ui) | Name where the link goes |
+| ChatGPT tracking | `utm_source=chatgpt.com` in a link | Ban | Drop the tracking parameter |
 | Padded phrase | in order to, due to the fact that, at this point in time, prior to, has the ability to, a wide range of | Ban (Cap: in order to, prior to, a wide range of) | The short form: to, because, now, before, can |
 | Paired benefits | Sadece … yapmakla kalmaz, … | Ban | State both actions directly |
 | Formal present | -mektedir, -maktadır, bulunmaktadır | Cap (and a whole-file warning above 30% of sentences) | Use the ordinary present tense or var |
@@ -131,4 +135,4 @@ Rewritten in our own words from:
 - Türk Dil Kurumu, [Yazım Kılavuzu](https://yazim.tdk.gov.tr/index.html): the spelling rules for de/da, ki and mi; rows written in our own words
 - [unslop](https://github.com/theclaymethod/unslop) (unlicensed; idea only, without code or text): sentence length variation as a whole-file sign
 - [alex](https://github.com/get-alex/alex) (MIT, idea only; every entry, exclusion and example is our own): categories for the `inclusive` pack
-- [avoid-ai-writing](https://github.com/conorbronsdon/avoid-ai-writing) (MIT, idea only; the rules and examples are our own): the `--compare` checks for limits, units, conditions, estimates, roles and added praise
+- [avoid-ai-writing](https://github.com/conorbronsdon/avoid-ai-writing) (MIT, ideas only, with our own rules and examples) inspired the checks for citation codes, tracking links, unfilled placeholders and invisible characters, plus the `--compare` checks for limits, units, conditions, estimates, roles and added praise

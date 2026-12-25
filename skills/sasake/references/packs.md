@@ -18,7 +18,7 @@ Each pack is a plain Python file in [packs/](../packs/). It holds:
 
 | Pack | On by default | Checks |
 |---|---|---|
-| `any` | yes, every language | Dashes used as a pause, and a short question that the text answers itself. |
+| `any` | yes, every language | Dashes used as a pause, short questions the text answers itself, citation codes, ChatGPT tracking links, unfilled placeholders and stray invisible characters. |
 | `en` | yes, English | The English shapes and stock phrases in [sentences.md](sentences.md). |
 | `tr` | yes, Turkish | The Turkish shapes, stock phrases and TDK spelling rules in [sentences.md](sentences.md). |
 | `docs` | yes, for `readme`, `docs` and `ui` | Link text that says nothing, such as "click here" or "read more". |

@@ -92,6 +92,49 @@ class ScanCases(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertTrue(scan(text, "en"))
 
+    def test_paste_marks_warn_alone_in_every_kind_and_language(self):
+        for case in json.loads((ROOT / "test/scan_cases/any.json").read_text(encoding="utf-8")):
+            for lang in ("en", "tr", "de"):
+                for kind in (*check.KINDS, None):
+                    with self.subTest(lang=lang, kind=kind, label=case["label"]):
+                        text = case["hit"][0]
+                        groups = check.scan_groups(check._paragraphs(text), lang, kind, check.SHAPES)
+                        self.assertEqual(list(groups), [(text, {case["label"]: "ban"})])
+
+    def test_placeholders_are_specific_and_skip_code_links_and_ui_formats(self):
+        for lang, hit, clean in (
+            ("en", "[YOUR COMPANY NAME]", [
+                "See `[Your Name]` or ``[Company Email]``.", "<code>[Your Name]</code>",
+                "[Your account][1]", "[Your account]: https://example.org/", "[Your Name](contact)",
+                "[Profile][Your Name]", "- [ ] Write your name.", "- [x] Save", "[Your files]",
+                "Choose Profile > [your name] > Photo.", "Open Account → [Your Name].",
+                "Hi %@, %1$s, {name}, {{user.name}}, ${user}, %(name)s, [0].",
+            ]),
+            ("tr", "[ŞİRKET ADI]", [
+                "`[Adınız]` yazın.", "[Adınız][profil]", "[Şirket Adı]: /bilgi", "Adınız ve soyadınız",
+                "- [x] Kaydet", "[Ayarlar]", "Merhaba %1$@, {ad}, {{adınız}}, [isim].",
+                "Profil > [Adınız] > Fotoğraf yolunu izleyin.", "[Adınız] › Bilgiler",
+            ]),
+        ):
+            self.assertIn("unfilled placeholder", labels(hit, lang))
+            for text in clean:
+                with self.subTest(text=text):
+                    self.assertEqual(check.find(text, lang, kind="ui"), [])
+
+    def test_invisible_characters_depend_on_their_context(self):
+        for text in ("a\u2060b", "A\u202eB", "x\U000e0061y", "👋 hello\u200dworld", "سلام a\u200cb"):
+            with self.subTest(text=text):
+                self.assertIn("invisible character", labels(text, "any"))
+        for text in (
+            "A\u00a0B", "co\u00adoperate", "ön\u00adsöz", "siyah\u2060-\u2060beyaz", "•\u2060 \u2060Dosya",
+            "می\u200cنویسم", "ب\u200dت", "ن\u200cه", "क्\u200cष", "ക്\u200dഷ", "বাংলা ক্\u200dষ",
+            "👨‍👩‍👧‍👦", "👩🏽‍🔧", "🏳️‍🌈", "❤️‍🔥", "🇹🇷",
+            "🏴\U000e0067\U000e0062\U000e0065\U000e006e\U000e0067\U000e007f",
+            "\u200fالعربية 12\u200e", "ភាសា\u200bខ្មែរ", "ภาษา\u200bไทย", "עברית \u200eABC\u200f", "للنسخ\u061c",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(labels(text, "any"), [])
+
     def test_negation_lists_and_leading_contrast_warn_alone(self):
         for lang, text, label in (
             ("en", "No ads, no tracking.", "negation list"),

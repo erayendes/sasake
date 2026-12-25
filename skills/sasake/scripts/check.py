@@ -817,12 +817,31 @@ def _mask(text: str, *, code: str = "code", quotation: str = '"".') -> str:
     return re.sub(QUOTATION, quotation, text)
 
 
-def rule_matches(text: str, shapes: list, phrases: list):
-    for matcher, label, level in shapes:
+def _paste_prose(text: str) -> str:
+    """Keep quotations and link targets, but skip code and HTML examples."""
+    if not any(mark in text for mark in ("`", "<", "~~~")):
+        return text
+    text = "".join(line for line, prose in prose_lines(text) if prose is not None)
+    edits = []
+    for start, end in _kept_spans(text):
+        if text[start] in "`<" and (not edits or start >= edits[-1][1]):
+            edits.append((start, end, "code"))
+    return apply_edits(text, edits)
+
+
+def rule_matches(text: str, shapes: list, phrases: list, *, original: str | None = None):
+    prose = None
+    for shape in shapes:
+        matcher, label, level = shape
+        sample = text
+        if original is not None and shape in packs.any.PASTE_SHAPES:
+            if prose is None:
+                prose = _paste_prose(original)
+            sample = prose
         if callable(matcher):
-            matched = matcher(text)
+            matched = matcher(sample)
         else:
-            matched = re.search(matcher, text, re.I)
+            matched = re.search(matcher, sample, re.I)
         if matched:
             yield label, level
     for rx, plain, level in phrases:
@@ -834,10 +853,10 @@ def find(text: str, lang: str, shapes: packs.Rules | dict = DEFAULT_RULES, kind:
          field_name: str | None = None) -> list[tuple[str, str]]:
     """Every shape and stock phrase before the paragraph threshold."""
     profile = KIND_PROFILES.get(kind, DEFAULT_PROFILE)
-    text = _mask(text)
+    original, text = text, _mask(text)
     if isinstance(shapes, dict):  # Existing callers can pass a language map such as check.SHAPES.
         shapes = packs.Rules(shapes, PHRASES, DEFAULT_RULES.scoped)
-    found = list(rule_matches(text, *shapes.for_text(lang, kind, field_name)))
+    found = list(rule_matches(text, *shapes.for_text(lang, kind, field_name), original=original))
     if profile["long_sentence"]:
         # A long list sentence is a weak sign on its own; at one and a half times the limit it is a strong one.
         lengths = [len(s.split()) for s in re.split(r"(?<=[.!?])\s+", text) if s.count(",") > 2]
@@ -1051,7 +1070,7 @@ def test_rules(root: Path, config: dict, rules_file: str | None, target: str) ->
             for outcome in ("hit", "miss"):
                 for sentence in cases[outcome]:
                     total += 1
-                    found = rule_matches(_mask(sentence), shapes, phrases)
+                    found = rule_matches(_mask(sentence), shapes, phrases, original=sentence)
                     hit = any(mark == key or (key == "stock phrase" and mark.startswith("stock phrase:"))
                               for mark, _ in found)
                     if hit != (outcome == "hit"):
@@ -1589,8 +1608,31 @@ def _meaning_changes(old, new, lang):
                 yield {"severity": "warning", "kind": "added praise", "value": sentence}
 
 
+def _comparison_text(text: str) -> tuple[str, Counter]:
+    """Count invisible characters before they can split a name, number or URL into new facts."""
+    text = text.removeprefix("\ufeff")
+    counts = Counter()
+
+    def clean(value):
+        edits = []
+        for match in packs.any.invisible_characters(value):
+            counts[match[0]] += 1
+            edits.append((*match.span(), ""))
+        return apply_edits(value, edits).replace("\u00ad", "").replace("\u00a0", " ").replace("\u202f", " ")
+
+    if _json_document(text, ".json"):
+        # Decode string values so a JSON escape and the character itself count alike.
+        text = apply_edits(text, ((*token.span(1), json.dumps(clean(json.loads(token[1])), ensure_ascii=False))
+                                  for token in _json_values(text)))
+    else:
+        text = clean(text)
+    return text, counts
+
+
 def compare(old: str, new: str, lang: str) -> list[dict]:
     """Compare distinct facts, the places of numbers and counts of grammatical cues."""
+    old, old_chars = _comparison_text(old)
+    new, new_chars = _comparison_text(new)
     if lang == "tr":  # "5 mi" asks a question in Turkish. A no-break space keeps "mi" from being read as miles.
         old, new = (re.sub(rf"(\d|\b(?i:{'|'.join(_SCALE_POWER)}))[ \t]+(?=mi\b)", "\\1\u00a0", text) for text in (old, new))
         before, after = ({_fact_key(("time", m[0])) for m in _COMPARE_TOKEN.finditer(text) if m.lastgroup == "time"} for text in (old, new))
@@ -1609,6 +1651,8 @@ def compare(old: str, new: str, lang: str) -> list[dict]:
             findings.append({"severity": "warning", "kind": f"dropped {kind}", "value": value})
     findings.extend(_moved_numbers(old, new))
     findings.extend(_meaning_changes(old_sentences, new_sentences, lang))
+    for char in new_chars - old_chars:
+        findings.append({"severity": "warning", "kind": "added invisible character", "value": f"U+{ord(char):04X}"})
     difference = sum(old_neg.values()) - sum(new_neg.values())
     if difference:
         lost = difference > 0

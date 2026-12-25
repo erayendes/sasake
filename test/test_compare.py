@@ -54,6 +54,35 @@ class CompareCLI(unittest.TestCase):
         self.assertEqual(self.rewrite("tr", "Takvim %12.5 daha hızlı.", "Takvim %12,5 daha hızlı."), "")
         self.assertEqual(self.rewrite("en", "Up to 1,000 notes.", "Up to 1.000 notes."), "")
 
+    def test_added_invisible_is_only_a_warning_even_inside_a_fact(self):
+        for lang, old, new, code in [
+            ("en", "Save.", "Sa\u200bve.", "U+200B"),
+            ("tr", "12 TL", "1\u200c2 TL", "U+200C"),
+            ("de", "[Hilfe](https://example.org)", "[Hilfe](https://exa\ufeffmple.org)", "U+FEFF"),
+            ("en", json.dumps({"label": "Save"}), json.dumps({"label": "Sa\u200bve"}), "U+200B"),
+        ]:
+            with self.subTest(new=new):
+                data = json.loads(self.rewrite(lang, old, new, "--format", "json"))
+                self.assertEqual(data, {"version": 1, "findings": [
+                    {"severity": "warning", "kind": "added invisible character", "value": code}
+                ]})
+        self.assertEqual(self.rewrite("tr", "Aç", "A\u200bç"), "warning: added invisible character U+200B\n")
+
+    def test_invisible_counts_and_exceptions(self):
+        old = "a\u200bb"
+        for new in (old, "ab", "a\u200bb.", "\ufeffab", "a\u00a0b", "a\u00adb", "👩‍💻",
+                    "می\u200cروم", "ن\u200dه", "क्\u200dष", "שלום\u200e", "\u200fعربي"):
+            with self.subTest(new=new):
+                self.assertEqual(check.compare(old, new, "en"), [])
+        self.assertEqual(check.compare("Use iPhone.", "Use i\u00adPhone.", "en"), [])
+        self.assertEqual(check.compare("Try 5 MB.", "Try 5\u00a0MB.", "en"), [])
+        self.assertEqual(check.compare("a", json.dumps({"x": r"a\u200b"}), "en"), [])
+        found = check.compare(old, old + "\u200b\u200d", "en")
+        self.assertCountEqual([(f["severity"], f["value"]) for f in found],
+                              [("warning", "U+200B"), ("warning", "U+200D")])
+        self.assertCountEqual([f["kind"] for f in check.compare("Wait.", "Wa\u200bit 10 days.", "en")],
+                              ["added number", "added invisible character"])
+
     def test_negation_and_modality(self):
         for lang, old, new, warning in [
             ("en", "It is not ready.", "It is ready.", "negation lost (not)"),

@@ -64,6 +64,38 @@ class CheckCLI(unittest.TestCase):
         self.cli("--lang", "en", "--scan", path, "--fix")
         self.assertEqual(path.read_text(encoding="utf-8"), header + "Try again…")
 
+    def test_paste_marks_survive_scan_and_fix_in_markdown_and_json(self):
+        lines = [
+            'See “:contentReference[oaicite:2]{index=2}”.',
+            '<a href="https://example.org/?utm_source=chatgpt.com">Help</a>',
+            "Bize [Company Email] üzerinden yazın.",
+            '"Kay\u200bdet"',
+            "[Map](https://example.org/a\u200bb)",
+            "\ufeffAnother paragraph.",
+        ]
+        labels = ["citation code", "ChatGPT tracking", "unfilled placeholder"] + ["invisible character"] * 3
+        for name, raw, numbers in [
+            ("page.md", "\ufeff# Guide\n\n" + "\n\n".join(lines), range(3, 15, 2)),
+            ("ui.json", "\ufeff" + json.dumps({"[Your Name]": lines}, indent=2), range(3, 9)),
+        ]:
+            with self.subTest(name=name):
+                path = self.write(name, raw)
+                out = self.cli("--lang", "de", "--scan", name, "--fix", "--strict", "--format", "json", code=1)
+                self.assertEqual(json.loads(out.stdout)["findings"], [
+                    {"path": name, "line": n, "label": label, "severity": "warning", "text": text}
+                    for n, label, text in zip(numbers, labels, lines)
+                ])
+                self.assertEqual(path.read_bytes(), raw.encode())
+
+    def test_code_bom_and_disabled_any_pack(self):
+        text = "[Your Name] :contentReference[oaicite:2]{index=2} https://example.org/?utm_source=chatgpt.com a\u200bb"
+        self.write("examples.md", f"\ufeff# Guide\n\n`{text}`\n\n~~~\n{text}\n~~~\n\n    {text}\n")
+        self.write("examples.json", json.dumps([f"```\n{text}\n```", "~~~txt\n[Adınız]\n~~~"]))
+        self.cli("--lang", "en", "--scan", "examples.md", "examples.json", "--strict")
+        self.write(".sasake.json", '{"packs":["-any"]}')
+        self.write("draft.md", text)
+        self.cli("--lang", "en", "--scan", "draft.md", "--strict")
+
     def test_json_contract(self):
         self.write("guide.md", "# Help\n\nOpen the menu.\n\nJust\nclick—here.\n\n- Not only maps.\n")
         self.write("short.md", "Read this. " * 6)
