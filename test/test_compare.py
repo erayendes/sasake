@@ -109,6 +109,20 @@ class CompareCLI(unittest.TestCase):
                     {"severity": "warning", "kind": "dropped number", "value": "5"},
                 ]})
 
+    def test_meaning_changes_keep_the_json_contract_and_exit_codes(self):
+        for lang, old, new, code, severity, kind in [
+            ("en", "It loads in 50 ms.", "It loads in 50 seconds.", 1, "error", "unit changed"),
+            ("tr", "Yaklaşık 40 saniye sürer.", "40 saniye sürer.", 0, "warning", "approximation dropped"),
+        ]:
+            with self.subTest(lang=lang):
+                data = json.loads(self.rewrite(lang, old, new, "--format", "json", code=code))
+                self.assertEqual(data["version"], 1)
+                self.assertEqual(len(data["findings"]), 1)
+                finding = data["findings"][0]
+                self.assertEqual((finding["severity"], finding["kind"]), (severity, kind))
+                self.assertIsInstance(finding["value"], str)
+                self.assertIn("50" if lang == "en" else "40", finding["value"])
+
     def test_optional_language(self):
         self.assertEqual(self.rewrite(None, "Do not wait.", "Wait."), "warning: negation lost (not)\n")
         (self.root / ".sasake.json").write_text('{"lang":"tr"}', encoding="utf-8")
@@ -137,6 +151,116 @@ class CompareCLI(unittest.TestCase):
         self.assertEqual(payload["events"][0]["params"]["compare"], "false")
 
 
+class CompareMeaning(unittest.TestCase):
+    def test_changes_to_the_same_quantity(self):
+        for lang, old, new, severity, kind in [
+            ("en", "You can add at most 10 files.", "You can add at least 10 files.", "error", "limit reversed"),
+            ("en", "You can add up to 10 files.", "You can add 10 files.", "warning", "limit dropped"),
+            ("tr", "En fazla 10 dosya ekleyebilirsiniz.", "En az 10 dosya ekleyebilirsiniz.", "error", "limit reversed"),
+            ("tr", "En çok 10 dosya ekleyebilirsiniz.", "10 dosya ekleyebilirsiniz.", "warning", "limit dropped"),
+            ("en", "It loads in 50 ms.", "It loads in 50 seconds.", "error", "unit changed"),
+            ("tr", "50 milisaniyede açılır.", "50 saniyede açılır.", "error", "unit changed"),
+            ("en", "It takes about 40 seconds.", "It takes 40 seconds.", "warning", "approximation dropped"),
+            ("tr", "Yaklaşık 40 saniye sürer.", "40 saniye sürer.", "warning", "approximation dropped"),
+            ("en", "It takes 40 seconds.", "It takes roughly 40 seconds.", "warning", "approximation added"),
+            ("tr", "40 saniye sürer.", "Yaklaşık 40 saniye sürer.", "warning", "approximation added"),
+            ("tr", "40 saniye sürer.", "YAKLAŞIK 40 saniye sürer.", "warning", "approximation added"),
+            ("tr", "EN AZ 10 dosya.", "EN FAZLA 10 dosya.", "error", "limit reversed"),
+            ("en", "Wait at least 10 seconds. Save 10 files.", "Save 10 files. Wait up to 10 seconds.",
+             "error", "limit reversed"),
+            ("en", "Does it take 50 milliseconds?", "Does it take 50 seconds?", "error", "unit changed"),
+            ("tr", "En az 10 kişi mi?", "En fazla 10 kişi mi?", "error", "limit reversed"),
+        ]:
+            with self.subTest(old=old, new=new):
+                self.assertEqual([(f["severity"], f["kind"]) for f in check.compare(old, new, lang)], [(severity, kind)])
+
+    def test_dropped_and_changed_conditions(self):
+        for lang, old, new, kind in [
+            ("en", "If you renew, your access continues.", "Your access continues.", "condition dropped"),
+            ("en", "Access ends if the plan ends.", "Access ends unless the plan ends.", "condition changed"),
+            ("en", "Access ends if you cancel.", "Access ends.", "condition dropped"),
+            ("tr", "Planı yenilerseniz erişiminiz sürer.", "Erişiminiz sürer.", "condition dropped"),
+            ("tr", "İzin verirseniz, işlem başlar.", "İşlem başlar.", "condition dropped"),
+            ("tr", "Planı yenilerseniz erişiminiz sürer.", "Ücret öderseniz erişiminiz sürer.", "condition changed"),
+        ]:
+            with self.subTest(old=old, new=new):
+                self.assertEqual([(f["severity"], f["kind"]) for f in check.compare(old, new, lang)], [("warning", kind)])
+
+    def test_swapped_roles(self):
+        for lang, old, new in [
+            ("en", "Acme paid Orbit.", "Orbit paid Acme."),
+            ("tr", "Acme, Orbit'e ödeme yaptı.", "Orbit, Acme'ye ödeme yaptı."),
+            ("tr", "Ali İpek'e para ödedi.", "İpek Ali'ye para ödedi."),
+            ("tr", "İpek Ali’yi aradı.", "Ali İpek’i aradı."),
+        ]:
+            with self.subTest(old=old):
+                self.assertEqual([(f["severity"], f["kind"]) for f in check.compare(old, new, lang)],
+                                 [("error", "swapped roles")])
+
+    def test_negative_condition_keeps_the_existing_negation_warning(self):
+        findings = check.compare("Planı yenilerseniz erişiminiz sürer.", "Planı yenilemezseniz erişiminiz sürer.", "tr")
+        self.assertCountEqual([(f["severity"], f["kind"]) for f in findings],
+                              [("warning", "condition changed"), ("warning", "negation added")])
+
+    def test_added_praise(self):
+        for lang, original, praise in [
+            ("en", "Files sync every day.", "Customers love it."),
+            ("tr", "Dosyalar her gün eşitlenir.", "Müşteriler buna bayılıyor."),
+            ("tr", "Dosyalar her gün eşitlenir.", "Kullanıcılar bunu çok seviyor."),
+        ]:
+            with self.subTest(praise=praise):
+                new = original + " " + praise
+                self.assertEqual([(f["severity"], f["kind"]) for f in check.compare(original, new, lang)],
+                                 [("warning", "added praise")])
+                self.assertEqual(check.compare(new, praise + " " + original, lang), [])
+                self.assertEqual(check.compare(new, original, lang), [])
+
+    def test_equivalent_wording_and_ordinary_prose(self):
+        for lang, old, new in [
+            ("en", "It loads in 50 ms.", "It loads in 50 milliseconds."),
+            ("tr", "50 ms içinde açılır.", "50 milisaniye içinde açılır."),
+            ("tr", "50 ms içinde açılır.", "50 MİLİSANİYE içinde açılır."),
+            ("en", "Wait 50 ms.", "Wait 50 MS."),
+            ("en", "Add at most 10 files.", "Add up to 10 files."),
+            ("tr", "En fazla 10 dosya ekleyin.", "En çok 10 dosya ekleyin."),
+            ("en", "It takes about 40 seconds.", "It takes approximately 40 seconds."),
+            ("en", "If you renew, your access continues.", "Your access continues if you renew."),
+            ("tr", "Planı yenilerseniz erişiminiz sürer.", "Erişiminiz sürer, planı yenilerseniz."),
+            ("en", "Acme paid Orbit.", "Orbit was paid by Acme."),
+            ("tr", "İpek, Ali’yi aradı.", "Ali’yi İpek aradı."),
+            ("en", "Acme met Orbit.", "Orbit met Acme."),
+            ("en", "Files sync every day.", "Files sync every day. Customers choose the time."),
+            ("tr", "Dosyalar her gün eşitlenir.", "Dosyalar her gün eşitlenir. Kullanıcılar saati seçer."),
+            ("en", "Check if the light is on.", "Check."),
+            ("en", "We asked if the app works.", "We asked."),
+            ("en", "Read about 10 new features.", "Read 10 new features."),
+            ("en", "Files sync.", "Files sync. Customers love it?"),
+            ("tr", "Dosyalar eşitlenir.", "Dosyalar eşitlenir. Müşteriler buna bayılıyor?"),
+            ("en", "Files sync. Customers love it.", "Files sync. Customers love it. Customers love it."),
+            ("tr", "Bursa hızla büyüyor.", "Hızla büyüyor."),
+            ("tr", "Elbise hazır.", "Hazır."),
+        ]:
+            with self.subTest(old=old, new=new):
+                self.assertEqual(check.compare(old, new, lang), [])
+
+    def test_only_unambiguous_sentences_are_compared(self):
+        for lang, old, new in [
+            ("en", "Save at most 10 files.", "Open at least 10 folders."),
+            ("tr", "Yaklaşık 10 dosya var.", "10 klasör açıldı."),
+            ("en", "It loads in 50 ms.", "It closes in 50 seconds."),
+            ("tr", "En az 10 dosya açılır.", "En fazla 10 dosya açılır. En az 10 dosya açılır."),
+            ("en", "Use 10 ms and 10 seconds.", "Use 10 seconds and 10 ms."),
+            ("en", "Allow up to 10 files. Allow 10 files.", "Allow at least 10 files. Allow 10 files."),
+            ("tr", "İzin verirseniz işlem başlar.", "İşlem biter."),
+            ("en", "Access ends if you cancel. Access ends if you leave.", "Access ends."),
+            ("tr", "50 saniyede açılır. 50 milisaniyede kapanır.", "50 milisaniyede kapanır. 50 saniyede açılır."),
+            ("en", "Acme paid Orbit. Orbit paid Acme.", "Orbit paid Acme. Acme paid Orbit."),
+            ("en", "Files sync every day.", "The team left. Customers love it."),
+        ]:
+            with self.subTest(old=old, new=new):
+                self.assertEqual(check.compare(old, new, lang), [])
+
+
 class CompareTokens(unittest.TestCase):
     def test_dates_times_code_scales_and_acronyms(self):
         for lang, old, new, kind, value in [
@@ -163,6 +287,28 @@ class CompareTokens(unittest.TestCase):
         for original, same in [("−25", "-25"), ("2 kilometres", "2 km"), ("45MB", "45 MB"),
                                ("2 bin", "2000"), ("2.5 million", "2,500,000")]:
             self.assertEqual(check.compare(original, same, "en"), [])
+
+    def test_mixed_case_metric_units(self):
+        for unit in ("Ml", "mL", "ML", "Kg", "Km", "Cm", "Mg", "Mm"):
+            with self.subTest(unit=unit):
+                self.assertEqual(check.compare(f"Add 5 {unit}.", f"Add 5 {unit.lower()}.", "en"), [])
+
+    def test_first_person_contractions_are_not_names(self):
+        for new in ("It is ready and I send it tomorrow.", "It is ready, I'll send it tomorrow.",
+                    "It is ready and I'm sending it tomorrow.", "It is ready and I've sent it.",
+                    "It is ready and I'd send it tomorrow."):
+            for text in (new, new.replace("'", "’")):
+                with self.subTest(text=text):
+                    findings = check.compare("We send it tomorrow.", text, "en")
+                    self.assertEqual([f for f in findings if f["kind"] != "modality changed"], [])
+        self.assertEqual(check.compare("It is ready.", "It is ready and Ian sent it.", "en"),
+                         [{"severity": "error", "kind": "added name", "value": "Ian"}])
+
+    def test_contracted_will_keeps_the_same_modality(self):
+        for short in ("I'll", "I’ll"):
+            with self.subTest(short=short):
+                self.assertEqual(check.compare("I will send it.", f"{short} send it.", "en"), [])
+                self.assertEqual(check.compare(f"Now {short} send it.", "Now I will send it.", "en"), [])
 
     def test_conditional_modals_and_equivalent_contractions(self):
         for cue in ("could", "would", "might"):

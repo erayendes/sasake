@@ -123,3 +123,4 @@ Rewritten in our own words from:
 - Türk Dil Kurumu, [Yazım Kılavuzu](https://yazim.tdk.gov.tr/index.html): the spelling rules for de/da, ki and mi; rows written in our own words
 - [unslop](https://github.com/theclaymethod/unslop) (unlicensed; idea only, without code or text): sentence length variation as a whole-file sign
 - [alex](https://github.com/get-alex/alex) (MIT, idea only; every entry, exclusion and example is our own): categories for the `inclusive` pack
+- [avoid-ai-writing](https://github.com/conorbronsdon/avoid-ai-writing) (MIT, idea only; the rules and examples are our own): the `--compare` checks for limits, units, conditions, estimates, roles and added praise

@@ -141,6 +141,23 @@ class CheckCLI(unittest.TestCase):
         self.assertEqual(path.read_text(encoding="utf-8"),
                          "[Help](guide.md)  Find this… `a | b\ncode  stays...` now done…\n```a  b...``` Wait …\n")
 
+    def test_fix_pairs_backticks_only_within_one_list_item(self):
+        for markers in [("-", "-", "-"), ("1.", "2.", "3."), ("  *", "  *", "  *")]:
+            with self.subTest(markers=markers):
+                first, middle, last = markers
+                source = f"{first} Press ` to open.\n{middle} Run `git diff main...HEAD`.\n{last} Press ` again.\n"
+                path = self.write("guide.md", source + "- Wait  here. Use `a...b\n  c  d` now.")
+                self.cli("--lang", "en", "--scan", path, "--fix")
+                self.assertEqual(path.read_text(encoding="utf-8"), source + "- Wait here. Use `a...b\n  c  d` now.")
+
+    def test_fix_quotes_in_code_do_not_start_prose_quotes(self):
+        for block in ['    echo "a', '\techo "a', '```sh\necho "a\n```']:
+            with self.subTest(block=block):
+                start = f"Run:\n\n{block}\n\n"
+                path = self.write("guide.md", start + 'Then git  diff "x  y" now.')
+                self.cli("--lang", "en", "--scan", path, "--fix")
+                self.assertEqual(path.read_text(encoding="utf-8"), start + 'Then git diff "x  y" now.')
+
     def test_fix_only_changes_prose_around_quotes_and_links(self):
         protected = '“Wait...\r\nstay  here” [diff](../v1...v2) and https://example.org/a...b'
         path = self.write("guide.md", protected + " then  go...")

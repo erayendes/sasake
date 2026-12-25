@@ -648,10 +648,16 @@ def _kept_spans(text: str) -> list[tuple[int, int]]:
 
     A tag shown inside code is an example and opens nothing. A paragraph with an unpaired backtick is kept whole.
     """
-    masked, starts, kinds, ends = [], [], [], {}
+    masked, starts, kinds, begins, ends = [], [], [], [], {}
+    spans = []
     offset = 0
     blank = True  # a code block by indentation follows a blank line or another line of the same block
-    for line, prose in prose_lines(text):
+    for number, (line, prose) in enumerate(prose_lines(text)):
+        # A new list item starts a paragraph. Continuation lines can still share a code span.
+        if not kinds or not kinds[-1] or not prose or LIST_ITEM.match(line.lstrip()):
+            begin = number
+        begins.append(begin)
+        ends[begin] = number + 1
         indented = line.startswith(("    ", "\t"))
         starts.append(offset)
         kinds.append(prose)
@@ -659,30 +665,21 @@ def _kept_spans(text: str) -> list[tuple[int, int]]:
         example = prose is None or (not prose and (blank if indented else line.lstrip().startswith((">", "|")) or "|" in line))
         blank = not line.strip() or (indented and blank)
         if example:
+            spans.append((starts[-1], offset))  # hide quotation marks from mechanical_edits too
             line = " " * len(line)
         elif not prose:  # its backticks pair inside the line
             line = re.sub(CODE_SPAN, lambda m: " " * len(m[0]), line).replace("`", " ")
         masked.append(line)
-    # Backticks pair inside a paragraph: a run of lines with prose.
-    paragraph = len(starts)
-    for number in range(len(starts) - 1, -1, -1):
-        if not kinds[number]:
-            paragraph = number
-        ends[number] = paragraph
-    begins, begin = [], 0
-    for number, prose in enumerate(kinds):
-        begin = begin if prose else number + 1
-        begins.append(begin)
     starts.append(len(text))
     masked = "".join(masked)
     tokens = list(KEEP_TOKEN.finditer(masked))
     pair, last = {}, {}
     for m in reversed(tokens):
         if m[0][0] == "`":
-            key = m[0], ends[bisect_right(starts, m.start()) - 1]
+            key = m[0], begins[bisect_right(starts, m.start()) - 1]
             pair[m.start()] = last.get(key)
             last[key] = m.end()
-    spans, opened, unpaired, pos = [], {}, [], 0
+    opened, unpaired, pos = {}, [], 0
     for m in tokens:
         start, end = m.span()
         if start < pos:
@@ -721,8 +718,8 @@ def _kept_spans(text: str) -> list[tuple[int, int]]:
             outside = next(open_tags, None)
         while tick is not None and tick < start:
             if tick >= covered:  # not inside an element
-                number = bisect_right(starts, tick) - 1
-                extra.append((starts[begins[number]], starts[ends[number]]))
+                begin = begins[bisect_right(starts, tick) - 1]
+                extra.append((starts[begin], starts[ends[begin]]))
             tick = next(loose, None)
         if outside is not None and outside < start:
             extra.append((outside, len(text)))
@@ -1234,7 +1231,7 @@ _SCALE_POWER = {"bin": 3, "thousand": 3, "milyon": 6, "million": 6, "milyar": 9,
 _UNITS = {"KB": "KB|kb", "MB": "MB|mb", "GB": "GB|gb", "TB": "TB|tb", "kg": "[kK][gG]|(?i:kilograms?)", "g": "g|(?i:grams?)", "mg": "mg|MG|Mg|(?i:milligrams?|miligram)",
           "km": "[kK][mM]|(?i:kilomet(?:er|re)s?)", "m": "m|(?i:met(?:er|re)s?)", "cm": "[cC][mM]|(?i:centimet(?:er|re)s?|santimetre)",
           "mm": "mm|MM|Mm|(?i:millimet(?:er|re)s?|milimetre)", "mi": "mi|(?i:mil(?:es?)?)", "l": "[lL]|(?i:lit(?:er|re)s?)",
-          "ml": "m[lL]|ML|(?i:millilit(?:er|re)s?|mililitre)"}
+          "ml": "[mM][lL]|(?i:millilit(?:er|re)s?|mililitre)"}
 # The dot of "p.m." also ends the sentence when a capital letter or nothing follows.
 _AM_PM = r"(?:[aApP][mM]\b|[aApP]\.[mM]\b(?:\.(?!\s*(?:[A-ZÇĞİÖŞÜ]|\Z)))?)"
 _COMPARE_TOKEN = re.compile(
@@ -1265,6 +1262,8 @@ def _markers(word: str, lang: str, negations: Counter, modals: Counter) -> None:
     """Count equivalent inflections together, keeping a cue for the warning."""
     if lang == "en":
         word = word.lower().replace("’", "'")
+        if word == "i'll":
+            word = "will"
         if word in ("not", "no", "never", "without", "nothing", "nobody", "none"):
             negations[word] += 1
         elif word.endswith("n't") or word == "cannot":
@@ -1288,15 +1287,29 @@ def _markers(word: str, lang: str, negations: Counter, modals: Counter) -> None:
 
 def _comparison_parts(text: str, lang: str):
     text = text.replace("\r\n", "\n").replace("\r", "\n")
-    facts = []
+    facts, sentences = [], []
     negations, modals = Counter(), Counter()
     sentence_start = True
-    previous_end = 0
-    for match in _COMPARE_TOKEN.finditer(text):
+    previous_end = start = 0
+    numbers = []
+    protected = False
+    for match in _COMPARE_TOKEN.finditer(text + "\n"):
         kind, value = match.lastgroup, match[0]
         if kind == "end":
+            if not protected and (sentence := text[start:match.start()].rstrip()):
+                sentences.append((sentence, numbers, value == "?"))
+            start, numbers, protected = match.end(), [], False
             sentence_start = True
             continue
+        if kind in ("code", "URL"):
+            protected = True
+        elif kind == "number":
+            numbers.append((match.start() - start, value))
+            # An uppercase qualifier right before a number is part of the quantity, not a name.
+            if (not sentence_start and facts and facts[-1][0] in ("initial", "name")
+                    and text[previous_end:match.start()].isspace()
+                    and glossary_key(facts[-1][1], lang) in _QUALIFIERS.get(lang, {})):
+                facts.pop()
         initial, sentence_start = sentence_start, False
         if kind == "URL":
             value = value.rstrip(".,;:!?…'’]}")
@@ -1308,7 +1321,13 @@ def _comparison_parts(text: str, lang: str):
             _markers(value, lang, negations, modals)
             if lang == "tr":
                 value = re.split("['’]", value)[0]
-            if value not in _PRODUCTS and (not value[0].isupper() or (lang == "en" and value == "I")):
+            if lang == "en" and value.replace("’", "'") in ("I", "I'll", "I'm", "I've", "I'd"):
+                continue
+            if value not in _PRODUCTS and not value[0].isupper():
+                continue
+            if (lang in _DURATIONS and not initial and facts and facts[-1][0] == "number"
+                    and not text[previous_end:match.start()].strip()
+                    and re.fullmatch(_DURATIONS[lang], glossary_key(value, lang))):
                 continue
             kind = "name"
             if initial and value not in _PRODUCTS and not (len(value) >= 2 and value.isupper()):
@@ -1321,7 +1340,7 @@ def _comparison_parts(text: str, lang: str):
             kind = "name"
         facts.append((kind, value))
         previous_end = match.end()
-    return facts, negations, modals
+    return facts, negations, modals, sentences
 
 
 def _facts(parts: list[tuple[str, str]], names: set[str]):
@@ -1330,7 +1349,9 @@ def _facts(parts: list[tuple[str, str]], names: set[str]):
         if kind == "initial":
             kind = "name"
             if value not in names:
-                value = value.partition(" ")[2]
+                first, _, value = value.partition(" ")
+                if first in names and value in names:  # two known names together, as in "İpek Ali'yi aradı"
+                    yield kind, first
                 if not value:
                     continue
         yield kind, value
@@ -1444,14 +1465,138 @@ def _dotted_times(text: str, times: set) -> str:
     return _COMPARE_TOKEN.sub(spell, text)
 
 
+_QUALIFIERS = {
+    "en": {"at most": "upper", "up to": "upper", "at least": "lower",
+           "about": "approx", "roughly": "approx", "around": "approx", "approximately": "approx"},
+    "tr": {"en fazla": "upper", "en çok": "upper", "en az": "lower", "yaklaşık": "approx", "tahminen": "approx"},
+}
+# Keep durations out of the document-wide number facts. "Wait 30 days" still adds just "30".
+_DURATIONS = {
+    "en": r"(?P<ms>ms|milliseconds?)|(?P<s>s|secs?|seconds?)|(?P<min>mins?|minutes?)|(?P<h>hrs?|hours?)",
+    "tr": r"(?P<ms>ms|milisaniye(?:de|lik)?)|(?P<s>sn|saniye(?:de|lik)?)|(?P<min>dk|dakika(?:da|lık)?)|(?P<h>saat(?:te|lik)?)",
+}
+_PRAISE = {
+    "en": r"(?:customers|users|people) (?:love|adore) (?:it|this|the app)",
+    "tr": r"(?:müşteriler|kullanıcılar|insanlar) (?:(?:buna )?bayılıyor|(?:bunu )?(?:çok )?seviyor)(?:lar)?",
+}
+_ROLES = {
+    "en": r"(\w+) (paid|charged|hired|called|acquired|bought|sued) (\w+)",
+    "tr": r"(\w+),? (\w+)['’]y?[aeıiuü] (ödeme yaptı|(?:para )?ödedi|para gönderdi|aradı|satın aldı|işe aldı)",
+}
+
+
+def _condition(sentence: str, lang: str):
+    """Keep the main clause as the anchor, whichever clause came first."""
+    if lang == "en":
+        cues = list(re.finditer(r"\b(?:if|unless) ", sentence))
+        if len(cues) == 1:
+            pos = cues[0].start()
+            if pos == 0 and ", " in sentence:
+                condition, main = sentence.split(", ", 1)
+                return main, condition
+            main = sentence[:pos].rstrip(", ")
+            if " " in main and not re.search(r"\b(?:ask|check|wonder)(?:s|ed)?$|\b(?:know|see)$", main):
+                return main, sentence[pos:]
+    else:
+        # Require a conditional verb ending. A noun ending in -sa, such as "masa", is not enough.
+        cues = list(re.finditer(r"(?:(?<=\w\w)(?:[aeıiuü]r|yor|y|m[ae]z)|\bi)s[ae](?:n[ıi]z|n|m|k|l[ae]r)?\b", sentence))
+        if len(cues) == 1:
+            end = cues[0].end()
+            if end < len(sentence):
+                return sentence[end:].lstrip(", "), sentence[:end].removeprefix("eğer ")
+            if ", " in sentence:
+                main, condition = sentence.rsplit(", ", 1)
+                return main, condition.removeprefix("eğer ")
+    return sentence, ""
+
+
+def _sentence_details(sentence, numbers, lang):
+    """Key each detail by the words that must stay the same for a comparison."""
+    folded = glossary_key(sentence, lang)
+    main, condition = _condition(folded, lang)
+    yield ("condition", main), condition
+    if roles := re.fullmatch(_ROLES[lang], sentence.strip()):
+        subject, verb, obj = roles.groups()
+        if lang == "tr":
+            verb, obj = obj, verb
+        if subject[0].isupper() and obj[0].isupper():
+            yield ("roles", verb, frozenset((subject, obj))), subject
+
+    if len(numbers) != 1:
+        return
+    pos, number = numbers[0]
+    before = glossary_key(sentence[:pos], lang).split()
+    after = glossary_key(sentence[pos + len(number):], lang).split()
+    qualifier = unit = ""
+    for phrase, meaning in _QUALIFIERS[lang].items():
+        words = phrase.split()
+        if before[-len(words):] == words:
+            if phrase == "about" and len(before) > 1 and before[-2] in ("read", "learn", "write", "talk", "ask"):
+                break
+            qualifier = meaning
+            del before[-len(words):]
+            break
+    if after and (duration := re.fullmatch(_DURATIONS[lang], after[0])):
+        unit = duration.lastgroup
+        after.pop(0)
+    key = tuple(before), _fact_key(("number", number)), tuple(after)
+    yield ("quantity", key), (qualifier, unit)
+
+
+def _meaning_changes(old, new, lang):
+    if lang not in _QUALIFIERS:
+        return
+
+    def index(sentences):
+        rows = {}
+        for sentence, numbers, question in sentences:
+            for key, detail in _sentence_details(sentence, numbers, lang):
+                key += (question,)
+                # Repeated anchors have no unique counterpart, even if one line is unchanged.
+                rows[key] = None if key in rows else (detail, sentence.strip())
+        return rows
+
+    before, after = index(old), index(new)
+    for key, original in before.items():
+        if not original or not (rewrite := after.get(key)):
+            continue
+        a, b = original[0], rewrite[0]
+        if a == b:
+            continue
+        value = f"{original[1]} -> {rewrite[1]}"
+        if key[0] == "roles":
+            yield {"severity": "error", "kind": "swapped roles", "value": value}
+        elif key[0] == "condition" and a:
+            yield {"severity": "warning", "kind": "condition changed" if b else "condition dropped", "value": value}
+        elif key[0] == "quantity":
+            (left, old_unit), (right, new_unit) = a, b
+            if old_unit and new_unit and old_unit != new_unit:
+                yield {"severity": "error", "kind": "unit changed", "value": value}
+            if {left, right} == {"lower", "upper"}:
+                yield {"severity": "error", "kind": "limit reversed", "value": value}
+            elif left in ("upper", "lower") and not right:
+                yield {"severity": "warning", "kind": "limit dropped", "value": value}
+            elif (left == "approx") != (right == "approx"):
+                yield {"severity": "warning", "kind": "approximation dropped" if left == "approx" else "approximation added",
+                       "value": value}
+
+    if old and len(new) == len(old) + 1:
+        existing = Counter((s.strip(), question) for s, _, question in old)
+        added = Counter((s.strip(), question) for s, _, question in new) - existing
+        if added.total() == 1:
+            sentence, question = next(iter(added))
+            if not question and (sentence, question) not in existing and re.fullmatch(_PRAISE[lang], glossary_key(sentence, lang)):
+                yield {"severity": "warning", "kind": "added praise", "value": sentence}
+
+
 def compare(old: str, new: str, lang: str) -> list[dict]:
     """Compare distinct facts, the places of numbers and counts of grammatical cues."""
     if lang == "tr":  # "5 mi" asks a question in Turkish. A no-break space keeps "mi" from being read as miles.
         old, new = (re.sub(rf"(\d|\b(?i:{'|'.join(_SCALE_POWER)}))[ \t]+(?=mi\b)", "\\1\u00a0", text) for text in (old, new))
         before, after = ({_fact_key(("time", m[0])) for m in _COMPARE_TOKEN.finditer(text) if m.lastgroup == "time"} for text in (old, new))
         old, new = (_dotted_times(text, before ^ after) for text in (old, new))
-    old_parts, old_neg, old_mod = _comparison_parts(old, lang)
-    new_parts, new_neg, new_mod = _comparison_parts(new, lang)
+    old_parts, old_neg, old_mod, old_sentences = _comparison_parts(old, lang)
+    new_parts, new_neg, new_mod, new_sentences = _comparison_parts(new, lang)
     names = {value for parts in (old_parts, new_parts) for kind, value in _facts(parts, set()) if kind == "name"}
     before = {_fact_key(f): f for f in _facts(old_parts, names)}
     after = {_fact_key(f): f for f in _facts(new_parts, names)}
@@ -1463,6 +1608,7 @@ def compare(old: str, new: str, lang: str) -> list[dict]:
         if k not in after:
             findings.append({"severity": "warning", "kind": f"dropped {kind}", "value": value})
     findings.extend(_moved_numbers(old, new))
+    findings.extend(_meaning_changes(old_sentences, new_sentences, lang))
     difference = sum(old_neg.values()) - sum(new_neg.values())
     if difference:
         lost = difference > 0
