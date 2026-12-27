@@ -98,6 +98,11 @@ Use a heading or list when readers need to find steps, options or a reference. T
 | Question particle split | gelecek mi sin, uygun mu dur | Ban | Join personal and copula endings to mi/mı/mu/mü: gelecek misin |
 | Wrong question particle | Okul mi?, Doğru mi?, Var mu? | Ban | Match the vowel to the preceding word: Okul mu?, Var mı? |
 | TDK spelling | herşey, birşey, bir çok, farkettim, işbirliği, döküman | Ban | Follow TDK spelling: her şey, birçok, fark ettim, iş birliği, doküman |
+| Long text | A README over 900 words | Advice | Cut repeats; move reference to a linked page ([structure.md](structure.md)) |
+| Long section | Over 300 words under one heading | Advice | Split it by task, or move the detail to a linked page |
+| Long entry | A changelog entry over 40 words | Advice | Keep what the reader notices; link to the rest |
+| No quick start | A README with no command, and no heading or link to a first step | Advice | Show the shortest way to a first result |
+| Code detail in release note | Refactored …, src/sync/queue.ts, update dependencies | Ban | Say what changed for the reader, or leave it out |
 
 The shapes are signs, not a full list. A sentence that matches none of them can still be wrong; the steps below catch the rest.
 
@@ -111,11 +116,11 @@ The scan reads its patterns from packs: the English rows from [packs/en.py](../p
 
 | Kind | Max words per sentence | Checks |
 |---|---:|---|
-| readme | 20 | Rhythm, density, long sentences, repeated sections |
-| changelog | 20 | Rhythm, density, long sentences |
+| readme | 20 | Rhythm, density, long sentences, repeated sections, length, quick start |
+| changelog | 20 | Rhythm, density, long sentences, entry length, code detail |
 | store | 20 | Density, long sentences, field limits and repeated keywords |
 | ui | 20 | Density, link text, errors without a cause, long all-caps strings |
-| docs | 20 | Rhythm, density, long sentences, repeated sections |
+| docs | 20 | Rhythm, density, long sentences, repeated sections, section length |
 | commit | 20 | Rhythm, density, long sentences |
 
 ## Check

@@ -16,6 +16,7 @@ Put a `.sasake.json` file in the root of your repository. All keys are optional.
 - `packs` turns scan packs on and off. See [Packs](#packs).
 - `rules` adds your own patterns to `--scan`, as one more project pack. Set it to a file path or to the list of patterns itself. Each rule looks like `{"name": "...", "regex": "...", "lang": "en", "kind": "ban"}`. `kind` is `ban` or `cap`, `lang` can be `any`, and `fix` is optional.
 - `skip` lists files that `--scan` and the hooks leave out. The globs are relative to the repository root, and `**` matches any number of folders. The git hook and the GitHub Action print the files they left out.
+- `limits` changes how long a text can get before `--scan` flags it. See [Length limits](#length-limits).
 - `glossary` points to the project's glossary in JSON, CSV or TBX. Lokalise, Crowdin and Tolgee can export glossaries in these formats. Each JSON entry has a `term` and can also have `lang` and an `avoid` list. CSV uses the same column names; separate the words in `avoid` with semicolons. A CSV can also have one column per language, such as `en` and `tr`, with `forbidden` and `casesensitive` columns. If a candidate is a project term, or the winner is in an `avoid` list, sasake prints the project term below the list of candidates. A forbidden term gets a warning. The winner stays the same.
 
 ## Packs
@@ -33,6 +34,16 @@ npx sasake check --test-rule tr
 ```
 
 [references/packs.md](../skills/sasake/references/packs.md) lists every pack and shows the format for your own.
+
+## Length limits
+
+`--scan` flags a README over 900 words, a section over 300 words in a README or guide, and a changelog entry over 40 words. Code and links do not count. These limits are only guidelines. Set your own limits in `.sasake.json`, or use `0` to turn one off:
+
+```json
+{ "limits": { "readme": { "words": 1500, "section": 0 }, "docs": { "words": 2000 }, "changelog": { "entry": 60 } } }
+```
+
+`docs` has no limit for the whole file until you set one. [references/structure.md](../skills/sasake/references/structure.md) explains what to cut and what to keep.
 
 ## Stable interface
 

@@ -23,6 +23,7 @@ Each pack is a plain Python file in [packs/](../packs/). It holds:
 | `tr` | yes, Turkish | The Turkish shapes, stock phrases and TDK spelling rules in [sentences.md](sentences.md). |
 | `docs` | yes, for `readme`, `docs` and `ui` | Link text that says nothing, such as "click here" or "read more". |
 | `doc_history` | yes, for `readme` and `docs` | Explanations of what a feature replaced in English and Turkish. |
+| `changelog` | yes, for `changelog` and `store` | Release notes about refactoring, source files or dependency updates instead of what changed for the reader. |
 | `ui` | yes, for `ui` | An error message that gives no cause or is only a code, "Invalid" with no rule, an instruction that names a control only by its color or place, and long strings in all caps. See [ui-copy.md](ui-copy.md). |
 | `store` | yes, for `store` | Claims that stores reject or readers distrust, such as "#1", "best app" or "top-rated app"; "free", a price or a percent discount in the name, subtitle or title; a listing that opens with "Welcome to"; "app" or "free" as a term in the keywords field. See [store.md](store.md). |
 | `inclusive` | no | English and Turkish words that leave people out or assume a gender, each with a neutral word to use instead. |
@@ -36,13 +37,14 @@ The text kind comes from the file path, or from `--kind`. It picks the packs tha
 | Kind | Packs on top of `any` and the language pack | Checks it leaves out |
 |---|---|---|
 | `readme`, `docs` | `docs`, `doc_history` | none |
-| `changelog`, `commit` | none | none |
-| `store` | `store` | same rhythm (fields are short); adds field limits and repeated keywords |
+| `changelog` | `changelog` | none |
+| `commit` | none | none |
+| `store` | `store`, `changelog` | same rhythm (fields are short); adds field limits and repeated keywords |
 | `ui` | `docs`, `ui` | same rhythm and long sentences (strings are short) |
 
 The `-mektedir` share is checked for Turkish in every kind. [sentences.md](sentences.md) has the numbers the scan uses for each kind.
 
-Each kind also has a target for the writer. The scan does not check these; they say what a good text of that kind sounds like:
+Each kind also has a target for the writer. The scan does not check these; they say what a good text of that kind sounds like. [structure.md](structure.md) has the order and the length limits.
 
 | Kind | Sentences | Tone |
 |---|---|---|

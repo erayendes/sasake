@@ -1322,6 +1322,56 @@ def scan_groups(paragraphs: list[Paragraph], lang: str, kind: str | None, shapes
         yield None, {warning: "ban"}
 
 
+_START = re.compile(
+    r"\b(?:install\w*|usage|using|quick ?start|get(?:ting)? started|set ?up|how to|try|run|"
+    r"kur(?:ulum|un)\w*|kullan\w*|yükle\w*|başla\w*|çalıştır\w*|nasıl)\b", re.I
+)
+
+
+def _no_quick_start(raw: str, paragraphs: list[Paragraph]) -> bool:
+    """A README about something to use needs a command, or a heading or link that leads to the first step."""
+    if re.search(rf"^\s*(?:```|~~~)|^(?: {{4}}|\t)\S|{CODE_SPAN}", raw, re.M):
+        return False
+    pointers = [p for p in paragraphs if p.startswith("#")] + re.findall(r"\[([^\]]+)\][(\[]", raw)
+    if any(_START.search(p) for p in pointers):
+        return False
+    listed = total = 0
+    for paragraph in _measurement_prose(paragraphs):
+        if not paragraph.startswith("#"):
+            count = len(PROSE_WORD.findall(paragraph))
+            total += count
+            listed += count if LIST_ITEM.match(paragraph) else 0
+    return total >= 150 and listed * 2 <= total  # A list of links or books has nothing to start.
+
+
+def structure_groups(raw: str, paragraphs: list[Paragraph], kind: str | None, shapes: packs.Rules | dict):
+    """Advice about length and order. The limits are soft: references/structure.md says when to go over."""
+    limits = (packs.LIMITS if isinstance(shapes, dict) else shapes.limits).get(kind, {})
+    if limit := limits.get("entry"):
+        for paragraph in paragraphs:
+            if LIST_ITEM.match(paragraph):
+                count = sum(len(PROSE_WORD.findall(p)) for p in _measurement_prose([paragraph]))
+                if count > limit:
+                    yield paragraph, {f"long entry ({count} words, limit {limit})": "cap"}
+    if "words" not in limits:
+        return
+    headings, counts = [p for p in paragraphs if p.startswith("#")], [0]
+    for paragraph in _measurement_prose(paragraphs):
+        if paragraph.startswith("#"):
+            counts.append(0)
+        else:
+            counts[-1] += len(PROSE_WORD.findall(paragraph))
+    # A comment can hide a heading. Then the counts no longer pair with the lines, so give none.
+    places = [None, *headings] if len(counts) == len(headings) + 1 else [None] * len(counts)
+    for place, count in zip(places, counts):
+        if limits["section"] and count > limits["section"]:
+            yield place, {f"long section ({count} words, limit {limits['section']})": "cap"}
+    if limits["words"] and sum(counts) > limits["words"]:
+        yield None, {f"long text ({sum(counts)} words, limit {limits['words']})": "cap"}
+    if kind == "readme" and _no_quick_start(raw, paragraphs):
+        yield None, {"no quick start": "cap"}
+
+
 def file_groups(path: str, lang: str, kind: str | None, shapes: packs.Rules | dict, raw: str | None = None):
     if raw is None:
         raw = _read_text(Path(path))
@@ -1330,7 +1380,9 @@ def file_groups(path: str, lang: str, kind: str | None, shapes: packs.Rules | di
         file = Path(path).absolute()
         field_name = file.stem
         yield from store_groups(file, raw, lang)
-    yield from scan_groups(_paragraphs(raw, Path(path).suffix.lower()), lang, kind, shapes, field_name)
+    paragraphs = _paragraphs(raw, Path(path).suffix.lower())
+    yield from scan_groups(paragraphs, lang, kind, shapes, field_name)
+    yield from structure_groups(raw, paragraphs, kind, shapes)
 
 
 def scan_findings(path: str, paragraph: Paragraph | None, labels: dict):
@@ -2387,8 +2439,7 @@ def explain_pattern(label: str) -> str:
             if name != "Pattern":
                 rows[name.lower().replace('"', "")] = line
     key = label.strip().lower().replace('"', "")
-    if key.startswith("same rhythm ("):
-        key = "same rhythm"
+    key = re.sub(r"^(same rhythm|long (?:text|section|entry)) \(.*", r"\1", key)
     if key.startswith("-maktadir endings in "):
         key = "formal present"
     key = _PATTERN_ALIASES.get(key, key)
@@ -2489,7 +2540,9 @@ def call_tool(name: str, args: dict) -> str:
         path = Path("<text>", store_path(field, args.get("platform"), args["lang"]))
         groups = file_groups(str(path), args["lang"], "store", shapes, args["text"])
     else:
-        groups = scan_groups(_paragraphs(args["text"]), args["lang"], args.get("kind"), shapes)
+        paragraphs, kind = _paragraphs(args["text"]), args.get("kind")
+        groups = [*scan_groups(paragraphs, args["lang"], kind, shapes),
+                  *structure_groups(args["text"], paragraphs, kind, shapes)]
     return findings_json([f for paragraph, labels in groups for f in scan_findings("<text>", paragraph, labels)])
 
 
