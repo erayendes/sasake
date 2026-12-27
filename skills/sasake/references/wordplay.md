@@ -10,7 +10,11 @@ For each play on words, write down the line, what it means and how it should fee
 
 ## Finish the source first
 
-Write in the owner's language. Finish the usual checks and the separate read below. For a single language, skip the approval step.
+Write in the owner's language. For a single language, skip the approval step.
+
+If something is missing, such as what changed or what a word means, ask that first. The answer is not approval of the text.
+
+**Before you ask for approval, finish the word check, the scan and both cold reads** (the usual one and the separate one below) on the source. Do not put them off until after the yes: they can change the text the owner approved. Show the results with the text.
 
 If the text is going into more than one language, show the owner the final source and **stop**. Start no other language until the owner gives a clear yes in the chat to that exact text. If the source changes, check it again and get a new yes before continuing.
 
@@ -56,10 +60,18 @@ The gate still checks `Word choice` and `Cold read`. It does not require approva
 
 ## Show the owner
 
-Give the owner a summary in their language, one row per play on words per language. Include the source and any plain sentences you used in its place.
+End with this summary table every time, even for one line and even when nothing is committed. The commit block does not replace it. Write it in the owner's language, one row per play on words per language. Include the source and any plain sentences you used in its place.
+
+In the last column, say whether the wordplay was kept, weaker or dropped, and why. A common saying with the same meaning but without the joke is weaker.
 
 | Dil | Metin | Anlamı | Kelime oyunu |
 |---|---|---|---|
 | tr | Aklınızda tutmayın, not tutun. | Unutmamak için yazın. | korundu |
 | en | Take a note. Take a load off your mind. | Yazın, aklınız rahat etsin. | farklı bir kelime oyunuyla korundu |
 | de | Schreiben Sie es auf, damit Sie es nicht vergessen. | Unutmamak için yazın. | çıkarıldı, düz cümle kullanıldı |
+
+A weaker line, for the source "Ne kadar ekmek, o kadar köfte.":
+
+| Dil | Metin | Anlamı | Kelime oyunu |
+|---|---|---|---|
+| en | You get out what you put in. | Ne kadar emek verirseniz o kadar karşılık alırsınız. | zayıfladı: anlam aynı, köfte şakası yok |

@@ -112,6 +112,17 @@ test('the owner sees the source, a different play on words and a plain fallback 
   }
 });
 
+test('the checks finish before the owner is asked, and the summary always comes last', () => {
+  const guide = reference('wordplay.md');
+  const skill = fs.readFileSync(path.join(__dirname, '..', 'skills', 'sasake', 'SKILL.md'), 'utf8');
+  for (const text of [guide, skill]) {
+    assert.match(text, /before you ask for (the owner's )?approval.*word check.*scan.*both cold reads/i);
+    assert.match(text, /summary table.*(every time|always)/i);
+  }
+  assert.match(guide, /kept, weaker or dropped/i);
+  assert.ok(guide.split('\n').some((line) => /^\| en \|.*zayıfladı/.test(line)));
+});
+
 test('voice learning distinguishes what the owner wrote from approval and pasted text', () => {
   const voice = reference('voice.md');
   assert.match(voice, /copy the owner types in (the )?chat/i);
