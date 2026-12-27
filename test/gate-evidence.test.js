@@ -123,6 +123,15 @@ test('the checks finish before the owner is asked, and the summary always comes 
   assert.ok(guide.split('\n').some((line) => /^\| en \|.*zayıfladı/.test(line)));
 });
 
+test('the evidence block stays out of the chat unless store text is about to be sent', () => {
+  const skill = fs.readFileSync(path.join(__dirname, '..', 'skills', 'sasake', 'SKILL.md'), 'utf8');
+  assert.match(skill, /keep the evidence block out of the reply/i);
+  assert.match(skill, /failed or was skipped, say so/i);
+  assert.match(skill, /before an MCP tool sends store text.*show the block/i);
+  assert.doesNotMatch(skill, /give the same block to the user/i);
+  assert.match(reference('wordplay.md'), /results in one line/i);
+});
+
 test('voice learning distinguishes what the owner wrote from approval and pasted text', () => {
   const voice = reference('voice.md');
   assert.match(voice, /copy the owner types in (the )?chat/i);
