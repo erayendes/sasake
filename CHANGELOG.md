@@ -1,5 +1,40 @@
 # Changelog
 
+## 1.1.0
+
+Every flag, every `.sasake.json` key and the `--format json` output from 1.0.0 still work.
+
+### New
+
+- In Claude Code, `/sasake:sasake` can run one job at a time: `words`, `scan`, `compare`, `read` or `voice`. Type `help` to see what each one does.
+- `--compare OLD NEW --changes` shows each changed sentence before and after, along with the problems the scan no longer flags.
+- `--voice SAMPLE DRAFT` compares a draft with your own writing: sentence length, punctuation and how often "I", "we" and "you" appear in each text. It sends nothing.
+- The scan flags a README over 900 words, a section over 300 and a changelog entry over 40. Change these limits with `limits` in `.sasake.json`, or set one to `0` to turn it off.
+- The scan also flags a README that does not say how to start, and a release note about the code instead of what changed for users.
+- If your text contains wordplay, the agent waits for your approval before it writes the text in other languages. Then it looks for wordplay that works in each language.
+- If your agent keeps a note on your writing style, it now records how you use headings and lists and how much you explain. The agent learns from text you write or edit yourself, unless you add `Learning: off` to the note.
+
+### Better checks
+
+- The scan flags what AI tools and pasted text leave behind: citation codes, ChatGPT tracking links, unfilled placeholders and invisible characters.
+- It flags more stock phrases, such as "We're excited to announce" and "duyurmaktan heyecan duyuyoruz", and split lists such as "No ads. No tracking."
+- It flags READMEs and guides that explain what a feature replaced, and long ones where sections repeat each other.
+- `--compare` reports an error when a rewrite reverses a limit, changes a unit or swaps two roles. It warns about a changed quote, a changed or missing condition, and added praise.
+- For a README, a guide or a changelog, the cold reader also says what the text is about and what to do first.
+- The agent shows you the text and one line of results. The evidence behind its word choices goes in the commit message.
+
+### Fixed
+
+- `--compare` no longer reports "I'll", "I'm", "I've" and "I'd" as new names.
+- `--fix` no longer changes code or text inside quotes when a list or a code block has an unmatched backtick or quotation mark.
+- The commit gate now checks commits it used to miss, such as those made with `git commit --fixup` or by running `git commit` through `timeout` or `sudo`.
+- The commit gate accepts a `Word choice` block that starts after an empty line.
+
+### Before you update
+
+- The scan has more rules, so a CI job that uses `--strict` or `strict: 'true'` can fail on text that passed in 1.0.0. Rewrite the text, or turn off a pack or a limit in `.sasake.json`.
+- `--compare` can also exit with status 1 on a rewrite that passed before, because it now detects more changes to the facts.
+
 ## 1.0.0
 
 From this release on, flags and the `--format json` output stay backward compatible through 1.x. Removing a flag needs 2.0.
