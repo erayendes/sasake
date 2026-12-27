@@ -33,6 +33,7 @@ README.md: negation list: No setup, no waiting.
 
 - **Picks words people know.** It compares each key word by how common it is, how Wikipedia uses it today, and what people type into search engines and app stores. This works in any language that has the data.
 - **Rewrites stiff sentences.** The scan has its own rules for English and Turkish. The agent rewrites the whole sentence and keeps its meaning, instead of swapping out one word.
+- **Keeps it short.** The agent puts what the reader needs first, such as what the project does and how to get started. The scan flags READMEs, sections and changelog entries that are too long. You can change the limits.
 - **Keeps the facts.** `--compare` reports an error if a rewrite adds a number, date, name or link that was not in the original. It warns when a quote changes. Add `--changes` to see each sentence before and after.
 - **Sounds like you.** Give the agent text you wrote and it keeps a note on your style. `--voice` shows how a draft differs from your own writing. If your text plays with words, the agent waits for your approval before writing versions in other languages, and looks for wordplay that works in each one.
 - **Gets a second opinion.** Another agent that never saw the draft reads the final text as a user would, and scores it out of 50.

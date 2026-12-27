@@ -9,7 +9,17 @@ README.md: negation list: No setup, no waiting.
 2 marked. Rewrite each from its meaning, or keep it if it is right (references/sentences.md).
 ```
 
-The scan only warns. To keep a flagged line in a Markdown file, put `<!-- sasake-ignore-next-line -->` on the line above it. It skips quotations, quote blocks, code and tables. It checks each paragraph as a whole. A weak pattern (labeled Cap in the table in references/sentences.md) counts only if the scan flags another match in the same paragraph. The scan also checks the whole file. It warns if every sentence is about the same length, or if too many Turkish sentences end in -mektedir or -maktadır. In a README or guide of 400 words or more, it also warns when two neighboring sections, or the first and the last, repeat much of the same text. Summaries and steps can repeat. Use `--kind readme|changelog|store|ui|docs` to set the text type. By default, the scan uses the file path to find the type. For UI strings, it skips the long-sentence check and the same-length check. For store text, it skips only the same-length check.
+The scan only warns.
+
+## What the scan checks
+
+To keep a flagged line in a Markdown file, put `<!-- sasake-ignore-next-line -->` on the line above it. It skips quotations, quote blocks, code and tables. It checks each paragraph as a whole. A weak pattern (labeled Cap in the table in references/sentences.md) counts only if the scan flags another match in the same paragraph. The scan also checks the whole file. It warns if every sentence is about the same length, or if too many Turkish sentences end in -mektedir or -maktadır. In a README or guide of 400 words or more, it also warns when two neighboring sections, or the first and the last, repeat much of the same text. Summaries and steps can repeat. Use `--kind readme|changelog|store|ui|docs` to set the text type. By default, the scan uses the file path to find the type. For UI strings, it skips the long-sentence check and the same-length check. For store text, it skips only the same-length check.
+
+## Length and order
+
+A text can have good sentences and still be too long. The scan flags READMEs, sections and changelog entries that are too long. It also flags READMEs that don't show how to get started, and release notes that describe the code instead of what changed for the reader. The limits are only guidelines, and you can [change them](settings.md#length-limits). [references/structure.md](../skills/sasake/references/structure.md) shows what to put first in each kind of text and what to keep when you cut.
+
+## Leftovers and output
 
 In every language, the scan also flags what gets left behind when you use an AI tool or paste text. Examples are citation codes, links with ChatGPT tracking, placeholders such as `[Your Name]` and invisible characters. In READMEs and docs, it marks English and Turkish sentences that explain what a feature replaced instead of what it does.
 
@@ -51,7 +61,7 @@ If your text plays with words, the agent marks each line so that a later edit do
 
 ## Cold read
 
-Lists only catch what someone has seen before. So the last step is a **cold read**. A second agent that hasn't seen the draft, ideally from a different model family, reads only the final text as a user would. It flags every line a native speaker wouldn't write that way and suggests a natural rewrite for each. The reader marks each problem as critical, major or minor and scores the text out of 50. If a critical problem remains or the score is below 35, run another round, up to three rounds in total. Add the result to the commit message on one line, such as `Cold read (en): codex, 2 rounds, PASSED, 41/50`. The commit gate blocks the commit if that line says FAILED. The prompt and rules are in [references/cold-read.md](../skills/sasake/references/cold-read.md).
+Lists only catch what someone has seen before. So the last step is a **cold read**. A second agent that hasn't seen the draft, ideally from a different model family, reads only the final text as a user would. It flags every line a native speaker wouldn't write that way and suggests a natural rewrite for each. The reader marks each problem as critical, major or minor and scores the text out of 50. If a critical problem remains or the score is below 35, run another round, up to three rounds in total. For a README, a guide or a changelog, the reader also says what the text is about and what to do first. Add the result to the commit message on one line, such as `Cold read (en): codex, 2 rounds, PASSED, 41/50`. The commit gate blocks the commit if that line says FAILED. The prompt and rules are in [references/cold-read.md](../skills/sasake/references/cold-read.md).
 
 ## Comparing two versions
 

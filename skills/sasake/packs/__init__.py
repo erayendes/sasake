@@ -15,6 +15,28 @@ BUILTINS = {
 }
 
 
+# Soft limits in words of prose. references/structure.md explains each one; 0 turns a check off.
+LIMITS = {
+    "readme": {"words": 900, "section": 300},
+    "docs": {"words": 0, "section": 300},
+    "changelog": {"entry": 40},
+}
+
+
+def text_limits(source, data):
+    if not isinstance(data, dict):
+        raise ValueError(f"{source}: limits must be an object")
+    limits = {kind: dict(values) for kind, values in LIMITS.items()}
+    for kind, values in data.items():
+        if kind not in LIMITS or not isinstance(values, dict):
+            raise ValueError(f"{source}: limits takes an object for each of {', '.join(LIMITS)}")
+        for name, value in values.items():
+            if name not in LIMITS[kind] or type(value) is not int or value < 0:
+                raise ValueError(f"{source}: limits.{kind} takes whole numbers for {', '.join(LIMITS[kind])}")
+            limits[kind][name] = value
+    return limits
+
+
 @dataclass
 class Rules:
     # Group unrestricted shapes by language to preserve the order of 0.x findings.
@@ -22,6 +44,7 @@ class Rules:
     phrases: dict = field(default_factory=dict)
     scoped: dict = field(default_factory=dict)
     hints: dict = field(default_factory=dict)
+    limits: dict = field(default_factory=lambda: LIMITS)
 
     def add(self, name, pack):
         if pack.KINDS is None:
@@ -101,7 +124,7 @@ def load(root, config, rules_file=None):
         else:
             enabled.add(name)
 
-    selected = Rules()
+    selected = Rules(limits=text_limits(root / ".sasake.json", config.get("limits", {})))
     for name, pack in BUILTINS.items():
         if name in enabled:
             selected.add(name, pack)

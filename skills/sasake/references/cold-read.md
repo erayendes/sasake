@@ -53,6 +53,7 @@ density: <1-10>      (every word earns its place; nothing missing)
 total: <sum>/50
 
 The score and the findings are separate: a high score does not cancel a critical finding.
+[for a README, a guide or a changelog, add the questions below]
 
 Style rules of this project: [rules, or "none"]
 
@@ -61,6 +62,19 @@ Settled in earlier rounds (raise one again only with a reason not given here): [
 Lines:
 [where it appears] | [text]
 ```
+
+For a README, a guide or a changelog, give the reader the whole file as it is, not line by line, and replace the bracketed line above with this:
+
+```text
+Before the findings, answer from the text alone, one short sentence each. Write "Not found" if the text does not say.
+
+What is this, or what changed?
+Who is it for, or who does the change affect?
+What do I do first to use it? For a changelog: do I have to do anything, and what?
+What did you have to read twice, or could have skipped?
+```
+
+Check the answers against the facts. A wrong answer, or "Not found" for something this reader needs, is a real problem of at least major severity, whatever the score. Fix it with [structure.md](structure.md) and ask a new reader. "Not found" is fine when the question does not fit the text: most changelogs ask nothing of the reader.
 
 If the answer has no `SCORE` block or its total does not add up, ask the same reader once to send the block again. If it still does not, the round does not count: start it again with a new reader. "Cannot judge" does not count as a round either: find a reader that knows the language.
 
