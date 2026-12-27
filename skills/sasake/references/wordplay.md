@@ -14,7 +14,7 @@ Write in the owner's language. For a single language, skip the approval step.
 
 If something is missing, such as what changed or what a word means, ask that first. The answer is not approval of the text.
 
-**Before you ask for approval, finish the word check, the scan and both cold reads** (the usual one and the separate one below) on the source. Do not put them off until after the yes: they can change the text the owner approved. Show the results with the text.
+**Before you ask for approval, finish the word check, the scan and both cold reads** (the usual one and the separate one below) on the source. Do not put them off until after the yes: they can change the text the owner approved. Show the text with the results in one line, not the commit block.
 
 If the text is going into more than one language, show the owner the final source and **stop**. Start no other language until the owner gives a clear yes in the chat to that exact text. If the source changes, check it again and get a new yes before continuing.
 
@@ -60,7 +60,7 @@ The gate still checks `Word choice` and `Cold read`. It does not require approva
 
 ## Show the owner
 
-End with this summary table every time, even for one line and even when nothing is committed. The commit block does not replace it. Write it in the owner's language, one row per play on words per language. Include the source and any plain sentences you used in its place.
+End with this summary table every time, even for one line and even when nothing is committed. Keep the commit block out of the reply. Write it in the owner's language, one row per play on words per language. Include the source and any plain sentences you used in its place.
 
 In the last column, say whether the wordplay was kept, weaker or dropped, and why. A common saying with the same meaning but without the joke is weaker.
 

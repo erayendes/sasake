@@ -95,7 +95,8 @@ Take the language from the text and pass it as `--lang`. If a file or a word is 
    ```
    The Cold read line is always `Cold read (<lang>): <reader>, <N> round(s), PASSED|FAILED, <score>/50`, with the score from the last round. A FAILED line holds the commit: fix the text, run another round, or ask the user.
    For wordplay, add the [marks and any source approval](references/wordplay.md#record-the-marks). End your reply with the [summary table](references/wordplay.md#show-the-owner) in the owner's language, always, even when nothing is committed.
-   When nothing is committed (text written straight to App Store Connect or a CMS), give the same block to the user.
+   **In the chat, show the final text and the results in one line**, in the user's language: "Checks passed. Cold read: 45/50." If a check failed or was skipped, say so in that line. Keep the evidence block out of the reply, even when nothing is committed yet. Show it only if the user asks.
+   The one exception: before an MCP tool sends store text, show the block first, because that text never reaches a commit (see Hooks).
 
 ## When to skip the evidence
 
