@@ -11,7 +11,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // Every file besides package.json that carries the version.
-const FILES = [".claude-plugin/plugin.json", ".codex-plugin/plugin.json", "CITATION.cff", "dev/ANALYTICS.md", "hooks/telemetry.js", "skills/sasake/scripts/check.py"];
+const FILES = [".claude-plugin/plugin.json", ".codex-plugin/plugin.json", "CITATION.cff", "dev/ANALYTICS.md", "docs/install.md", "hooks/telemetry.js", "skills/sasake/scripts/check.py"];
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SEMVER = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
