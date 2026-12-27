@@ -79,7 +79,7 @@ Take the language from the text and pass it as `--lang`. If a file or a word is 
    Check headings and lists by eye. Keep marked wordplay unless a fact is wrong, the meaning is unclear or the line could offend.
 7. **Cold read.** Give the final text to a reader that never saw the draft, ideally another model family. It returns each finding with a severity (critical, major, minor) and a rewrite, then a score out of 50 on five axes. Sort each finding into "real problem" or "reader's taste" before you apply it, and check that its rewrite keeps every fact; write the rejected ones with their reason. Run another round with a new reader while a critical finding is left or the score is under 35/50, three rounds at most; give it the rejected findings so it does not raise them again. Stop at PASSED; do not chase minor findings. [references/cold-read.md](references/cold-read.md) has who reads, the exact prompt and the rules for each round. This is the step that catches what no list knows.
    For wordplay, also run the [separate cold read](references/wordplay.md#a-separate-cold-read) in each language.
-8. **Each language on its own.** If the owner's text has wordplay and will appear in more than one language, stop for their final read. Wait for a clear yes in chat to the exact source text before starting another language. Ask again if the source changes. Adapt the wordplay or use a plain sentence.
+8. **Each language on its own.** If the owner's text has wordplay and will appear in more than one language, stop for their final read. Before you ask for approval, finish the word check, the scan and both cold reads on the source. Wait for a clear yes in chat to the exact source text before starting another language. Ask again if the source changes. Adapt the wordplay or use a plain sentence.
    After translating, run steps 1-7 again in the target language. Follow the project's own style rules (formal/informal address etc.).
 9. **Put the evidence in the commit body:**
    ```
@@ -94,7 +94,7 @@ Take the language from the text and pass it as `--lang`. If a file or a word is 
    Cold read (en): fresh subagent, 1 round, PASSED, 44/50
    ```
    The Cold read line is always `Cold read (<lang>): <reader>, <N> round(s), PASSED|FAILED, <score>/50`, with the score from the last round. A FAILED line holds the commit: fix the text, run another round, or ask the user.
-   For wordplay, add the [marks and any source approval](references/wordplay.md#record-the-marks). Give the owner the summary in their language.
+   For wordplay, add the [marks and any source approval](references/wordplay.md#record-the-marks). End your reply with the [summary table](references/wordplay.md#show-the-owner) in the owner's language, always, even when nothing is committed.
    When nothing is committed (text written straight to App Store Connect or a CMS), give the same block to the user.
 
 ## When to skip the evidence
