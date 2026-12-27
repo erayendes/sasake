@@ -7,6 +7,8 @@ DESCRIPTION = "Flag common English sentence patterns and stock phrases."
 
 # Where a sentence starts: the start of the text, or after . ! ? : and a space.
 _START = r"(?:^|[.!?:]\s+)"
+_END = r"(?=[.!?…]|\s*$)"
+_IS = r"(?:['’]s|\s+is)"
 # Intensifiers and buzz adjectives that pile up in machine-written copy.
 _INTENS = r"(?:very|really|truly|incredibly|extremely|highly|super|remarkably|exceptionally|absolutely|deeply|insanely|blazingly)"
 _BUZZ = (r"(?:robust|scalable|seamless|powerful|intuitive|flexible|efficient|reliable|performant|secure|modern|elegant"
@@ -15,6 +17,9 @@ _BUZZ = (r"(?:robust|scalable|seamless|powerful|intuitive|flexible|efficient|rel
 _NOT_PARTICIPLE = r"(?:need|speed|feed|seed|bleed|breed|embed|exceed|proceed|succeed|indeed|shed|hundred|naked|wicked|sacred|kindred|red|bed|wed|led)"
 _IRREGULAR = (r"(?:written|made|done|given|taken|shown|known|seen|built|sent|found|kept|held|left|lost|paid|bought|brought"
               r"|caught|chosen|driven|forgotten|frozen|hidden|broken|spoken|stolen|thrown|drawn|grown|sold|told|meant|run|set)")
+# Short noun phrases. Skip "no one called", "no matter what" and status messages like "No files found".
+_NO_ITEM = (r"no(?!\s+(?:one|matter)\s)\s+\w[\w'’-]*"
+            r"(?:\s+(?!" + _IRREGULAR + r"\b)\w[\w'’-]*)?")
 # Words that open a condition or a reason: "If the app is not open, it is safe" states a case, not a contrast.
 _COND = r"(?:if|when|whenever|unless|once|because|since|while|although|though|until|whether)"
 
@@ -30,14 +35,19 @@ SHAPES = [
      r"|\b(?:isn['’]t|is not)\s+the\s+problem[.,]\s+\S[^.?!]{0,50}\bis\b"
      r"|\bstops?\s+being\b[^.?!,]{1,40}\band\s+starts?\s+being\b",
      "contrast", "ban"),
+    (r"\w,\s+not(?!\s+(?:just|only|merely)\b)(?:\s+\w[\w'’-]*){1,5}" + _END, "contrast", "cap"),
     (r"(\b(no|without|zero)\b[^.?!]*){2}"
-     r"|" + _START + r"(?:it\s+(?:was|is)n['’]t\s+\S|not\s+(?:a|an|the)\s+\S)[^.?!]{1,45}[.!?,]\s*(?:it\s+(?:was|is)n['’]t|not)\s+\S",
+     r"|" + _START + r"(?:it\s+(?:was|is)n['’]t\s+\S|not\s+(?:a|an|the)\s+\S)[^.?!]{1,45}[.!?,]\s*(?:it\s+(?:was|is)n['’]t|not)\s+\S"
+     r"|" + _START + _NO_ITEM + r"[.!]\s+" + _NO_ITEM + _END,
      "negation list", "ban"),
+    # Skip conditions and claims that already form a negation list with the tail.
+    (_START + r"(?!" + _COND + r"\b)(?=\w)(?![^.?!,;:]*\b(?:no|without|zero)\b)[^.?!,;:]+,\s+" + _NO_ITEM + _END,
+     "short negative tail", "cap"),
     # A full claim followed by a comma and a shallow -ing commentary or benefit tail.
     (r",\s+(?:highlighting|underscoring|symbolizing|showcasing|demonstrating|emphasizing|illustrating|fostering"
      r"|ensuring\s+(?:that\s+)?(?:you|your|every|all|no|nothing)"
      r"|(?:allow|enabl|empower)ing\s+(?:you|users?|teams?)\s+to"
-     r"|making\s+it\s+(?:easier|faster|possible|simple|simpler)\s+to"
+     r"|making\s+it\s+(?:easier(?:\s+than\s+ever)?|faster|possible|simple|simpler)\s+to"
      r"|paving\s+the\s+way\s+for)\b", "trailing pile-on", "ban"),
     # A staged label and colon before the point.
     (_START + r"(?:the\s+(?:best|worst|hardest|easiest|coolest|craziest|most\s+important)\s+part"
@@ -46,12 +56,22 @@ SHAPES = [
      "colon reveal", "ban"),
     # A quotable verdict line or promo tagline at the end of a block.
     (_START + r"(?:let\s+that\s+sink\s+in|read\s+that\s+again"
-              r"|that['’]s\s+(?:the\s+(?:real\s+win|power\s+of|magic\s+of|beauty\s+of)|why\s+(?:this|that|it)\s+matters)"
-              r"|here['’]s\s+why\s+that\s+matters|and\s+that['’]s\s+okay"
+              r"|that" + _IS + r"\s+(?:the\s+real\s+win|why\s+(?:this|that|it)\s+matters)" + _END +
+              r"|that" + _IS + r"\s+the\s+(?:power\s+of(?!\s+(?:two|\d+)\b)|magic\s+of|beauty\s+of)\b"
+              r"|here" + _IS + r"\s+why\s+(?:this|that)\s+matters(?=[:.!?…]|\s*$)"
+              r"|and\s+that" + _IS + r"\s+okay\b"
               r"|because\s+your\s+(?:time|privacy|data|work|focus)\s+matters[!.]*$)"
      r"|[.!?]\s+(?:full\s+stop|(?-i:Period))[.!]*$"  # alone, "Period" is a date range label
      r"|(?:^|[.!?:,]\s+)and\s+(?:so\s+)?much\s+more[!.]*$"
-     r"|" + _START + r"[A-Z][a-z]+,\s+redefined[.!]*$", "tidy closer", "ban"),
+     r"|" + _START + r"[a-z]+(?:-[a-z]+)?,\s+re(?:defined|imagined)[.!]*$", "tidy closer", "ban"),
+    # A concession before an objection, or a staged alternative in a guide.
+    (_START + r"(?:i(?:['’]m|\s+am)\s+not\s+saying\s+"
+              r"(?:that|you|we|it|this|[^.!?,]{1,60}\b(?:is|are|not|isn['’]t|aren['’]t|doesn['’]t))"
+              r"|a\s+tempting\s+approach\s+would\s+be\s+to)\b", "unasked objection", "cap"),
+    # Leave named groups, citations and "Studies show up ..." alone.
+    (_START + r"(?:experts\s+(?:believe|recommend)|studies\s+show(?!\s+up\b))\b(?![^.!?\n]{0,120}[\[(])",
+     "unnamed source", "cap"),
+    (r"\bmay\s+potentially\b", "double hedge", "cap"),
     # Indirect copula substitutes for "is" and "has".
     (r"\b(?:serves?|stands?)\s+as\s+(?:a|an|the|your|our)\b|\bboasts?\s+(?:a|an|over|\d)\b"
      r"|\b(?:this|our|its|the\s+new)\s+(?:app|design|editor|update|release|version|interface|plan)\s+(?:now\s+|also\s+)?features\b",
@@ -139,6 +159,9 @@ PHRASES = [
     (r"\bat the end of the day\b", "", "ban"),
     (r"\bwhether you're an? [\w-]+(?: [\w-]+)? or an?\b", "", "ban"),
     (r"\blook no further\b", "", "ban"),
+    (r"\bdesigned\s+with\s+you\s+in\s+mind\b", "", "ban"),
+    (r"\bto\s+ensure\s+the\s+best\s+experience\b", "", "ban"),
+    (r"\bthis\s+underscores\s+our\s+commitment\s+to\b", "", "ban"),
     (r"\bin a nutshell\b", "", "ban"),
     (r"\b(?:that being said|having said that|with that being said)\b", "", "cap"),
     (r"(?:^|[.!?]\s+)in conclusion\b", "", "ban"),
@@ -149,6 +172,7 @@ PHRASES = [
     (r"\b(?:state-of-the-art|cutting-edge|best-in-class|world-class)\b", "", "cap"),
     (r"\bhere's\s+the\s+thing\b", "", "ban"),
     (r"\b(?:to\s+be\s+honest|i'm\s+going\s+to\s+be\s+honest)\b", "", "cap"),
+    (r"\b(?:let's|we'll)\s+be\s+honest(?=[,:])", "", "cap"),
     (r"\blet\s+me\s+be\s+clear\b", "", "ban"),
     (r"\bthe\s+uncomfortable\s+truth\s+is\b", "", "ban"),
     (r"\bmake\s+no\s+mistake\b", "", "ban"),
@@ -167,8 +191,18 @@ PHRASES = [
     (r"\bduring\s+the\s+course\s+of\b", "during", "cap"),
     (r"\bsubsequent\s+to\b", "after", "cap"),
     (r"\b(?:with|in)\s+regards?\s+to\b", "about", "cap"),
-    (r"\bplease\s+be\s+advised\s+that\b", "", "ban"),
+    (r"\bplease\s+be\s+(?:advised|informed)\s+that\b", "", "ban"),
+    (r"\bas\s+previously\s+mentioned,", "", "cap"),
+    (r"\b(?:reply|respond)\s+in\s+a\s+timely\s+manner\b", "", "cap"),
+    (r"\bdear\s+(?:valued\s+customer|user),", "", "ban"),
+    (r"\bi\s+hope\s+this\s+e-?mail\s+finds\s+you\s+well\b", "", "ban"),
+    (r"\bi\s+wanted\s+to\s+reach\s+out(?=[.!?…]|\s*$|\s+(?:about|regarding|(?:to|and)\s+(?:you|ask|share|let|see|discuss))\b)",
+     "", "ban"),
     (r"\bwe\s+(?:are\s+pleased|regret)\s+to\s+(?:inform|note|announce)\b", "", "ban"),
+    (r"\bwe(?:'re|\s+are)\s+(?:thrilled|excited)\s+to\s+(?:announce|unveil)\b", "", "ban"),
+    (r"\bwe\s+(?:sincerely\s+)?apologi[sz]e\s+for\s+any\s+inconvenience\b", "", "ban"),
+    (r"\byour\s+(?:satisfaction|privacy)\s+is\s+our\s+top\s+priority\b", "", "ban"),
+    (r"\bthank\s+you\s+for\s+your\s+patience\s+and\s+understanding\b", "thanks for waiting", "cap"),
     (r"\bdo\s+not\s+hesitate\s+to\s+(?:contact|reach\s+out|ask)\b", "contact, ask", "ban"),
     (r"\benclosed\s+(?:herewith|please\s+find)\b", "attached", "ban"),
     (r"\bpursuant\s+to\b", "under", "cap"),
@@ -194,6 +228,7 @@ PHRASES = [
     (r"\bmeticulously\b", "", "ban"),
     (r"\bleverag(?:e|es|ed|ing)\b", "use", "cap"),
     (r"\badditionally,\s", "also", "cap"),
+    (r"\b(?:furthermore|moreover),(?=\s|$)", "also", "cap"),
     (r"\bfoster(?:s|ed|ing)?\s+(?:collaboration|innovation|community|growth|trust)\b", "build, encourage", "cap"),
 ]
 # A phrase written with a straight apostrophe also matches the curly one (today's, today’s).
@@ -204,6 +239,9 @@ EXAMPLES = {
     "contrast": {
         "hit": [
             "It is not just an app, it is a guide.",
+            "Not artificial disguise, but honest assistance.",
+            "Honest assistance, not artificial disguise.",
+            "Use the app password, not your account password.",
             "Orbit doesn't just deploy your app; it monitors it too.",
             "This doesn't mean you lose your data. It means it moves to the cloud.",
             "Not because it's hard. Because nobody has time.",
@@ -212,6 +250,8 @@ EXAMPLES = {
         ],
         "miss": [
             "Open Settings to turn on alerts.",
+            "The app does not store your password.",
+            "Use the app password, not the account password, when prompted.",
             "If the app is not open, it is safe to update.",
             "If you do not see the file, it's in the Trash.",
             "We didn't lose the backups; we rotated the keys.",
@@ -221,21 +261,47 @@ EXAMPLES = {
     "negation list": {
         "hit": [
             "No ads, no tracking, no fuss.",
+            "No ads, no tracking.",
+            "No detector promises. No invented details.",
+            "No one-time fees. No subscriptions.",
+            "Try it today. No setup. No hidden fees.",
             "Not a library. Not a framework. A compiler."
         ],
         "miss": [
             "The app shows no ads.",
+            "No ads. You pay no fees.",
+            "No one called. No one answered.",
+            "No files found. No changes made.",
+            "No ads. Your data stays local. No tracking.",
+            "No files were moved. No changes were saved.",
             "Do not delete the folder, and do not rename it."
+        ]
+    },
+    "short negative tail": {
+        "hit": [
+            "The options come from the selected item, no guessing.",
+            "We pick the folder, no extra steps."
+        ],
+        "miss": [
+            "No ads, no tracking.",
+            "We show no ads, no pop-ups.",
+            "The app shows no ads.",
+            "If you cancel, no refunds.",
+            "If sync fails, no files are deleted.",
+            "Just press Save, no matter what.",
+            "The app picks the folder, no matter which file you open."
         ]
     },
     "trailing pile-on": {
         "hit": [
             "Reports update every hour, ensuring you never miss a change.",
+            "The calendar syncs, making it easier than ever to plan a trip.",
             "Sync connects your devices, allowing you to work anywhere.",
             "Backups run silently, highlighting our focus on safety."
         ],
         "miss": [
             "Reports update every hour.",
+            "Finding duplicates is easier than ever.",
             "The tool, running on macOS 14, saves backups locally.",
             "Before exporting, review the folder list."
         ]
@@ -255,6 +321,13 @@ EXAMPLES = {
     "tidy closer": {
         "hit": [
             "Sync stays free. Let that sink in.",
+            "One click saves both files. That is the real win.",
+            "Here is why that matters.",
+            "Here’s why this matters.",
+            "That is why it matters.",
+            "That is the beauty of sync.",
+            "And that is okay.",
+            "Note-taking, reimagined.",
             "The export finishes in two seconds. That's the real win.",
             "Works on Mac and iPad, and much more!",
             "Search, redefined.",
@@ -262,9 +335,56 @@ EXAMPLES = {
         ],
         "miss": [
             "Period",
+            "That is the real window size.",
+            "That is the real win condition for this level.",
+            "That is the power of two closest to the input.",
+            "Here is why that request failed.",
+            "Here is why this matters to the parser.",
+            "The editor supports note-taking.",
             "The trial period lasts 14 days.",
             "This change matters because it cuts memory use in half.",
             "You get much more control over folder names."
+        ]
+    },
+    "unasked objection": {
+        "hit": [
+            "I'm not saying documentation does not matter.",
+            "I’m not saying you should skip the tests.",
+            "I am not saying that the cache is useless.",
+            "I'm not saying backups are useless.",
+            "A tempting approach would be to restart the service."
+        ],
+        "miss": [
+            "I'm not saving your password.",
+            "I'm not saying anything until the tests finish.",
+            "I'm not saying the password out loud.",
+            "The log is not saying that sync failed.",
+            "One approach would be to restart the service.",
+            "Restart the service if the queue stops."
+        ]
+    },
+    "unnamed source": {
+        "hit": [
+            "Experts believe short breaks improve focus.",
+            "Experts recommend a break every hour.",
+            "Take a break. Studies show that rest helps."
+        ],
+        "miss": [
+            "The lab's experts believe the sample is too small.",
+            "Both studies show a drop in errors.",
+            "Studies show up in order of publication.",
+            "Studies show that errors fell [12].",
+            "Studies show a decline in errors (Chen, 2024).",
+            "Studies by the city council show a rise in traffic."
+        ]
+    },
+    "double hedge": {
+        "hit": [
+            "The change may potentially reduce memory use."
+        ],
+        "miss": [
+            "The change may reduce memory use.",
+            "Check potentially unsafe files."
         ]
     },
     "dodging is and has": {
@@ -455,6 +575,29 @@ EXAMPLES = {
     "stock phrase": {
         "hit": [
             "Tap Save in order to keep your changes.",
+            "We're thrilled to announce offline search.",
+            "We’re excited to announce shared lists.",
+            "We are excited to unveil the new editor.",
+            "We apologize for any inconvenience.",
+            "We sincerely apologize for any inconvenience this may have caused.",
+            "Your satisfaction is our top priority.",
+            "Your privacy is our top priority.",
+            "I hope this email finds you well.",
+            "I wanted to reach out about the invoice.",
+            "I wanted to reach out to ask about next week.",
+            "Dear valued customer,",
+            "Dear user,",
+            "Please be informed that the trial ends on Friday.",
+            "Thank you for your patience and understanding.",
+            "We reply in a timely manner.",
+            "As previously mentioned, the trial lasts a week.",
+            "Let's be honest, nobody reads a long form.",
+            "We'll be honest: the old design was slow.",
+            "To ensure the best experience, update today.",
+            "This underscores our commitment to speed.",
+            "Designed with you in mind.",
+            "Furthermore, exports now include dates.",
+            "Moreover, you can print labels.",
             "Sync stopped due to the fact that the disk is full.",
             "In spite of the fact that it is free, the app has no ads.",
             "Exports are not available at this point in time.",
@@ -544,6 +687,30 @@ EXAMPLES = {
         ],
         "miss": [
             "Tap Save to keep your changes.",
+            "We're excited to meet the new maintainers.",
+            "We announce the winners on Friday.",
+            "We apologize for sending two invoices.",
+            "Sorry, we charged you twice.",
+            "Rate your satisfaction with the repair.",
+            "Your privacy settings apply to both devices.",
+            "I hope this email answers your question.",
+            "I wanted to reach out and touch the screen.",
+            "I wanted to reach out to catch the ball.",
+            "Reach out to support for a refund.",
+            "Dear Maya,",
+            "Please note the date on the receipt.",
+            "Please note that the doors close at six.",
+            "Please note that tickets are checked at the gate.",
+            "Report lost keys in a timely manner.",
+            "Thank you for waiting.",
+            "The timer helps us send timely reminders.",
+            "The file mentioned above contains the dates.",
+            "Let's be honest with each other.",
+            "To ensure the backup finishes, leave the lid open.",
+            "This setting changes the contrast.",
+            "We designed a keyboard with larger keys.",
+            "The index lists the word moreover.",
+            "The report also includes totals.",
             "Sync stopped because the disk is full.",
             "The order of your lists is kept.",
             "Exports are not available now.",

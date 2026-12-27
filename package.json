@@ -1,6 +1,6 @@
 {
   "name": "sasake",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Simple words, with evidence, for every text your users read. A skill and hooks for coding agents.",
   "keywords": [
     "claude-code",
@@ -21,7 +21,8 @@
     "hooks",
     "skills",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "!**/__pycache__"
   ],
   "scripts": {
     "set-version": "node scripts/set-version.mjs",

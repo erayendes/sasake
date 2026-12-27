@@ -1,0 +1,20 @@
+[
+  {"label": "citation code",
+   "hit": ["See note 3. :contentReference[oaicite:0]{index=0}",
+           "Kaynak :contentReference[oaicite:12]{index=12}"],
+   "miss": ["See note [3].", "Kaynaklar [1] ve [2].", "Use index=0 for the first row."]},
+  {"label": "ChatGPT tracking",
+   "hit": ["[Guide](https://example.org/?utm_source=chatgpt.com)",
+           "[1]: https://example.org/a?lang=tr&utm_source=chatgpt.com&v=2",
+           "<a href=\"/help?utm_source=chatgpt.com\">Help</a>"],
+   "miss": ["https://chatgpt.com/", "https://example.org/?utm_source=mail",
+            "https://example.org/?utm_source=chatgpt.company", "The field is utm_source."]},
+  {"label": "unfilled placeholder",
+   "hit": ["Regards, [Your Name]", "Write to [Company Email].", "Sayın [Adınız],", "[Şirket Adı] adına"],
+   "miss": ["Open [Your account](settings).", "[Your Name][1]", "[Company Email]: https://example.org/",
+            "[Adınız](profil)", "[Şirket Adı][]", "Select [Save].", "Listeden [Tümü] seçin.",
+            "Profile > [Your Name] > Photo"]},
+  {"label": "invisible character",
+   "hit": ["Up\u200bdate", "Kay\ufeffdet", "A\u200cB", "a\u200db", "Open\u200e", "Bitti\u200f"],
+   "miss": ["10\u00a0MB", "e\u00adposta", "👩\u200d💻", "می\u200cروم", "क्\u200dष", "שלום\u200e"]}
+]

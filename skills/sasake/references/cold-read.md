@@ -2,6 +2,8 @@
 
 The writer cannot hear its own text: a model that wrote "a seamless experience" reads it back as fine. A cold reader is a second agent that never saw the draft, the notes or the word checks. It gets only the final text and judges it by ear, the way a user would. It also gives a score, so the result can be measured and written in the commit.
 
+If the owner's text plays with words, also give each language a [separate cold read](wordplay.md#a-separate-cold-read) with a fresh reader. Only the usual cold read gives a score.
+
 ## Who reads
 
 1. **Another model family, if one is installed** (for example `codex exec`, `claude -p` or `gemini -p` when the writer is a different family). Its ear differs from the writer's, and a model tends to rate text like its own more kindly.
@@ -51,6 +53,7 @@ density: <1-10>      (every word earns its place; nothing missing)
 total: <sum>/50
 
 The score and the findings are separate: a high score does not cancel a critical finding.
+[for a README, a guide or a changelog, add the questions below]
 
 Style rules of this project: [rules, or "none"]
 
@@ -59,6 +62,19 @@ Settled in earlier rounds (raise one again only with a reason not given here): [
 Lines:
 [where it appears] | [text]
 ```
+
+For a README, a guide or a changelog, give the reader the whole file as it is, not line by line, and replace the bracketed line above with this:
+
+```text
+Before the findings, answer from the text alone, one short sentence each. Write "Not found" if the text does not say.
+
+What is this, or what changed?
+Who is it for, or who does the change affect?
+What do I do first to use it? For a changelog: do I have to do anything, and what?
+What did you have to read twice, or could have skipped?
+```
+
+Check the answers against the facts. A wrong answer, or "Not found" for something this reader needs, is a real problem of at least major severity, whatever the score. Fix it with [structure.md](structure.md) and ask a new reader. "Not found" is fine when the question does not fit the text: most changelogs ask nothing of the reader.
 
 If the answer has no `SCORE` block or its total does not add up, ask the same reader once to send the block again. If it still does not, the round does not count: start it again with a new reader. "Cannot judge" does not count as a round either: find a reader that knows the language.
 
@@ -69,6 +85,8 @@ If the answer has no `SCORE` block or its total does not add up, ask the same re
    - **reader's taste**: the reader is plainly wrong (a product name, a quoted text, a legal term, a fixed UI label) or only prefers another wording. Keep the line, and write it in the evidence on a `Rejected:` line with the reason.
 
    A critical finding can be rejected only when the reader misread a fixed term; say so in the reason.
+
+   If the reader simply prefers a marked play on words in plainer language, keep the line and record the reason. Still fix errors of fact, unclear wording and offensive readings.
 
    Before you apply a finding, check three things:
    - **The line exists.** Find the quoted line in your text. Drop any finding about a line the text does not have.

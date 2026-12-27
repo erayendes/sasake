@@ -90,6 +90,42 @@ class StoreTests(unittest.TestCase):
 
 
 class KindTests(unittest.TestCase):
+    def test_version_history_only_in_docs_and_readme(self):
+        for lang, text in (
+            ("en", "This function was added to replace the previous approach of looping over all items."),
+            ("en", "This option was introduced to replace the old implementation."),
+            ("tr", "Bu işlev, eski yöntemin yerini almak için eklendi."),
+            ("tr", "Toplu okuma, önceki sürümlerdeki satır satır okuma yönteminin yerini aldı."),
+            ("tr", "Önceki sürümde kullanılan döngünün yerine bu fonksiyon eklendi."),
+            ("tr", "Eski yaklaşımın yerine yeni bir önbellek getirildi."),
+            ("tr", "Bu seçenek, eski yöntemin yerine kullanılmak üzere eklenmiştir."),
+            ("tr", "BU İŞLEV ESKİ YÖNTEMİN YERİNİ ALMASI İÇİN EKLENDİ."),
+        ):
+            for kind in ("docs", "readme"):
+                with self.subTest(text=text, kind=kind):
+                    self.assertIn(("version history", "ban"), check.find(text, lang, kind=kind))
+            for kind in ("ui", "store", "changelog", "commit", None):
+                with self.subTest(text=text, kind=kind):
+                    self.assertNotIn("version history", dict(check.find(text, lang, kind=kind)))
+
+    def test_current_behavior_and_migration_steps_stay_quiet(self):
+        for lang, text in (
+            ("en", "This function reads all items in one pass."),
+            ("en", "This function replaces the previous value with the new one."),
+            ("en", "To migrate, replace the old method with readAll()."),
+            ("en", "Migration guide: This option was added to replace the old method."),
+            ("en", "This option was added to replace the previous file on disk."),
+            ("tr", "Bu işlev tüm kayıtları tek seferde okur."),
+            ("tr", "Önceki sürümde kaydettiğiniz dosyaları da açabilirsiniz."),
+            ("tr", "Yeni sürüme geçerken eski yöntemin yerine oku() çağrısını kullanın."),
+            ("tr", "Geçiş kılavuzu: Bu işlev, eski yöntemin yerini almak için eklendi."),
+            ("tr", "Eski yöntemin yerine yenisini seçin. Listeye bir satır eklendi."),
+            ("tr", "Bu seçenek, eski dosyanın üzerine yazmak için eklendi."),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(list(check.scan_groups(check._paragraphs(text), lang, "docs", check.SHAPES)), [])
+                self.assertNotIn("version history", dict(check.find(text, lang, kind="docs")))
+
     def test_link_labels_in_markdown_and_strings(self):
         for lang, labels in [
             ("en", ["Click here", "here", "Read more", "Learn more"]),

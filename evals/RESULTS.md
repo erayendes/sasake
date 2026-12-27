@@ -43,6 +43,28 @@ The `tune` cases were written next to the patterns, so 100% there says little. T
 
 Command: `SASAKE_TELEMETRY=0 uv run -q --no-project --python 3.12 python evals/scan_eval.py`
 
+## Structure and length (by hand)
+
+### 2026-12-27, before sasake 1.1.0
+
+GPT-6.3 Astra rewrote five public files with `references/structure.md` and `references/sentences.md`. Claude Sonnet then read each old and new file in a separate session. It answered what the file is, who it is for and what to do first, did one task from the file alone, and scored how easy that was. Another Sonnet session compared the old and new text for lost facts. The files were not used to choose the limits.
+
+| File | Words, old → new | Ease, old → new | Needed facts lost | Statements not in the original |
+|---|---:|---:|---:|---:|
+| en README (org-formation-cli) | 1848 → 543 | 7 → 9 | 1 | 2 |
+| en changelog (eas-cli, newest versions) | 1566 → 1212 | 4 → 5 | 0 | 1 |
+| tr README (efatura), first guide | 1994 → 471 | 8 → 7 | 0 | 1 |
+| tr README (efatura), corrected guide | 1994 → 637 | 8 → 9 | 0 | 0 |
+| tr README (couchsubs), corrected guide | 2698 → 801 | 7 → 8 | 0 | 1 |
+| tr changelog (CP.VPOS), first guide | 715 → 631 | 6 → 7 | 0 | 2 |
+| tr changelog (CP.VPOS), corrected guide | 715 → 698 | 6 → 7 | 0 | 2 |
+
+New word counts leave out detail moved to a linked page. The first guide let the writer move the only full example out of the efatura README, and the reader could no longer finish the task. The guide now says to keep one complete example, the full list of who a migration affects, and both options when there are two. Efatura and CP.VPOS were then read again, so only couchsubs is a clean test of the corrected guide.
+
+One file per row and one reader per version is a small sample. The rewrites still added one or two unsupported statements in most files, so the fact check in step 5 of the skill is still needed.
+
+The marks were also counted on 96 public READMEs and 22 changelogs, which were used to choose the limits. 25 READMEs were over 900 words, and 10 had a section over 300. None was marked `no quick start`, so its recall on real files is unknown. Of 6,687 changelog list items, 95% had 29 words or fewer.
+
 ## How to read new comparison runs
 
 The input table gives scanner recall and precision. Each case counts once, and only if it has a result. The paired table includes a case for a model only when both rewrites succeeded. It reports the share of rewrites with at least one added fact or missing required fact. Damage counts those rewrites and any that added a new scan label. Each text counts once. A warning alone needs review. These checks cannot establish that readers preferred one rewrite.

@@ -13,6 +13,8 @@ const HOOK = path.join(__dirname, '..', 'hooks', 'sasake.js');
 const CLI = path.join(__dirname, '..', 'cli', 'sasake.js');
 const READ = 'Cold read (en): fresh subagent, 1 round, PASSED, 41/50';
 const WORD = 'Word choice (en):\n- utilize → use (3.75 → 5.81)';
+const PLAY = 'Wordplay (tr):\n- Aklınızda tutmayın, not tutun. → Hatırlamak için yazın; rahatlatıcı';
+const APPROVED = 'Source approved (tr): owner';
 
 function repo() {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sasake-gate-')));
@@ -37,6 +39,120 @@ test('an empty Word choice block is missing, not present', () => {
     assert.strictEqual(r.gate(msg), null, JSON.stringify(msg));
   }
   r.done();
+});
+
+test('Source approved and Wordplay fit beside the usual evidence without being required', (t) => {
+  const r = repo();
+  t.after(r.done);
+  r.stage('README.md', 'Aklınızda tutmayın, not tutun.\nTake a note. Take a load off your mind.\n');
+  const en = 'Wordplay (en):\n- Take a note. Take a load off your mind. → Write it down; reassuring';
+  for (const extra of [`${APPROVED}\n${PLAY}\n${en}`, PLAY, '']) {
+    assert.strictEqual(r.gate(`docs\n\n${WORD}\n${READ}\n${extra}`), null, extra);
+  }
+  assert.match(r.gate(`docs\n\n${WORD}\n${APPROVED}\n${PLAY}`) || '', /no "Cold read/);
+  for (const line of ['Wordplay: kept, the name of the game', 'Source approved → Source confirmed', '- sözcük oyunu → kelime oyunu']) {
+    assert.strictEqual(r.gate(`docs\n\nWord choice:\n${line}\n${READ}`), null, line);
+  }
+});
+
+test('Wordplay alone cannot supply missing or empty Word choice evidence', (t) => {
+  const r = repo();
+  t.after(r.done);
+  r.stage('README.md', 'Aklınızda tutmayın, not tutun.\n');
+  for (const block of [PLAY, `${READ}\n${PLAY}`, `${READ}\nWord choice (tr):\n${PLAY}`,
+    `${READ}\nWord choice:\nWordplay:\n- Take a note. → Write it down; light`,
+    `${READ}\nWord choice (tr):\n${APPROVED}\n${PLAY}`]) {
+    assert.match(r.gate(`docs\n\n${block}`) || '', /no "Word choice/, block);
+  }
+});
+
+test('Source approved cannot fill an empty Word choice block in another language', (t) => {
+  const r = repo();
+  t.after(r.done);
+  r.stage('README.md', 'İzinleri ayarlayın.\n');
+  const msg = `docs\n\n${WORD}\n${READ}\nKELİME SEÇİMİ (tr):\r\n  ${APPROVED}`;
+  assert.match(r.gate(msg) || '', /no "Word choice/);
+});
+
+const reference = (file) => fs.readFileSync(path.join(__dirname, '..', 'skills', 'sasake', 'references', file), 'utf8').replace(/\r\n/g, '\n');
+
+test('wordplay needs a fresh yes for a changed source and stays out of sensitive copy', () => {
+  const guide = reference('wordplay.md');
+  assert.match(guide, /single language.*skip the approval/i);
+  assert.match(guide, /clear yes in the chat to that exact text/i);
+  assert.match(guide, /source changes.*new yes/i);
+  for (const file of ['wordplay.md', 'ui-copy.md']) {
+    assert.match(reference(file), /errors, payments, permissions and legal text/i, file);
+  }
+});
+
+test('the separate reader gets only the style rules and final lines and answers three questions', () => {
+  assert.ok(reference('cold-read.md').includes('wordplay.md#a-separate-cold-read'));
+  const prompt = reference('wordplay.md').split('```text\n')[1].split('```')[0];
+  assert.ok(prompt);
+  assert.deepStrictEqual(prompt.match(/\[[^\]]+\]/g), ['[project style rules]', '[final lines]']);
+  assert.match(prompt, /what does it mean/i);
+  assert.match(prompt, /play on words/i);
+  assert.match(prompt, /odd or offensive/i);
+  assert.doesNotMatch(prompt, /sasake|draft|source|joke|score|rejected/i);
+});
+
+test('the owner sees the source, a different play on words and a plain fallback in the summary', () => {
+  const guide = reference('wordplay.md');
+  assert.ok(guide.includes(APPROVED));
+  assert.match(guide, /git log --grep/);
+  for (const [lang, result] of [['tr', 'korundu'], ['en', 'farklı'], ['de', 'düz']]) {
+    const row = guide.split('\n').find((line) => line.startsWith(`| ${lang} |`));
+    assert.ok(row, lang);
+    const cells = row.split('|').slice(1, -1).map((s) => s.trim());
+    assert.strictEqual(cells.length, 4);
+    assert.ok(cells[1] && cells[2] && cells[3].includes(result), row);
+    const mark = `Wordplay (${lang}):\n- ${cells[1]} → `;
+    assert.strictEqual(guide.includes(mark), lang !== 'de', row);
+  }
+});
+
+test('the checks finish before the owner is asked, and the summary always comes last', () => {
+  const guide = reference('wordplay.md');
+  const skill = fs.readFileSync(path.join(__dirname, '..', 'skills', 'sasake', 'SKILL.md'), 'utf8');
+  for (const text of [guide, skill]) {
+    assert.match(text, /before you ask for (the owner's )?approval.*word check.*scan.*both cold reads/i);
+    assert.match(text, /summary table.*(every time|always)/i);
+  }
+  assert.match(guide, /kept, weaker or dropped/i);
+  assert.ok(guide.split('\n').some((line) => /^\| en \|.*zayıfladı/.test(line)));
+});
+
+test('the evidence block stays out of the chat unless store text is about to be sent', () => {
+  const skill = fs.readFileSync(path.join(__dirname, '..', 'skills', 'sasake', 'SKILL.md'), 'utf8');
+  assert.match(skill, /keep the evidence block out of the reply/i);
+  assert.match(skill, /failed or was skipped, say so/i);
+  assert.match(skill, /before an MCP tool sends store text.*show the block/i);
+  assert.doesNotMatch(skill, /give the same block to the user/i);
+  assert.match(reference('wordplay.md'), /results in one line/i);
+});
+
+test('voice learning distinguishes what the owner wrote from approval and pasted text', () => {
+  const voice = reference('voice.md');
+  assert.match(voice, /copy the owner types in (the )?chat/i);
+  assert.match(voice, /only the words (the owner|they) change/i);
+  assert.match(voice, /leave out.*approved.*pasted/i);
+  assert.match(voice, /unsure.*(ask|leave it out)/i);
+});
+
+test('the voice note records the kind and frequency of wordplay and lets the owner stop learning', () => {
+  const voice = reference('voice.md');
+  assert.match(voice, /^\| Wordplay \| .*kind.*how often/m);
+  assert.match(voice, /^- Wordplay: /m);
+  assert.match(voice, /Learning: off/);
+});
+
+test('the two rules about headings and lists are writing advice only', () => {
+  const rules = reference('sentences.md');
+  assert.match(rules, /^\| [^|]*heading or list \| .*two or three sentences.*\| Ban \| .*paragraph/im);
+  assert.match(rules, /steps.*options.*reference/i);
+  assert.match(rules, /^\| [^|]*heading [^|]*\| .*Performance matters\..*Performans.*\| Ban \| .*content/im);
+  assert.match(rules, /heading.*list.*no scan mark/i);
 });
 
 test('a Cold read line that is a placeholder or an impossible score fails', () => {
@@ -190,6 +306,39 @@ test('Word choice evidence: a promise is not evidence, a word that looks like a 
   r.done();
 });
 
+test('Word choice can explain why a word like pending or todo was kept', (t) => {
+  const r = repo();
+  t.after(r.done);
+  r.stage('README.md', 'Hello\n');
+  for (const line of ['- pending: kept, the bank term (5.02)', '- todo: kept, the label on the list',
+    '- TODO: retained as the command name (4.21)', '- pending stays, users know it']) {
+    assert.strictEqual(r.gate(`docs\n\nWord choice (en):\n${line}\n${READ}`), null, line);
+  }
+  assert.strictEqual(r.gate('İşlemler\n\nKELİME SEÇİMİ (tr):\n- beklemede: korundu, banka terimi (5,02)\nSoğuk okuma (tr): İpek, 1 tur, GEÇTİ, 41/50'), null);
+  assert.strictEqual(r.gate(`İşlemler\n\nKelime seçimi (tr):\n- yapılacak: bırakıldı, liste adı\n${READ}`), null);
+});
+
+test('Word choice allows blank lines before the first evidence line', (t) => {
+  const r = repo();
+  t.after(r.done);
+  r.stage('README.md', 'Hello\n');
+  assert.strictEqual(r.gate(`docs\n\nWord choice (en):\n\n- utilize → use (3.75 → 5.81)\n${READ}`), null);
+  assert.strictEqual(r.gate('Yazım\r\n\r\nKelime seçimi (tr):\r\n \t\r\n\r\n- ileti → mesaj\r\nSoğuk okuma: İpek, 1 tur, GEÇTİ, 41/50'), null);
+});
+
+test('blank lines do not turn a promise, a trailer or another header into evidence', (t) => {
+  const r = repo();
+  t.after(r.done);
+  r.stage('README.md', 'Hello\n');
+  for (const line of ['- pending', '- todo: write later', '- pending: review tomorrow', '- TBD: fill in',
+    '- beklemede', '- yapılacak: sonra yaz', '- YAPILMADI', 'Signed-off-by: Sam <sam@example.org>',
+    'Kelime seçimi (tr):\n- ileti → mesaj', 'Soğuk okuma (tr): İpek, 1 tur, GEÇTİ, 41/50', 'Cold read:', 'Soğuk okuma (tr):', '',
+    'This change moves the details to docs.']) {
+    assert.match(r.gate(`docs\n\n${READ}\nWord choice (en):\n\n${line}\n`) || '', /no "Word choice/, line);
+  }
+  assert.match(r.gate(`docs\n\nWord choice (en):\n- todo: write later\n${READ}`) || '', /no "Word choice/);
+});
+
 // Windows does not run a shell script named git from PATH.
 test('the agent gate also holds a commit when git cannot list unstaged or new files', { skip: process.platform === 'win32' && 'needs a fake git on PATH' }, () => {
   const { run } = require('../hooks/sasake.js');
@@ -303,6 +452,42 @@ test('without ps, the author date tells an amend from a second commit in the sam
   r.done();
 });
 
+for (const command of ['git commit --fixup HEAD', 'git commit --fixup=HEAD', 'timeout 60 git commit -m docs',
+  'sudo git commit -m docs', 'env -u GIT_EDITOR git commit -m docs',
+  'cd "$(git rev-parse --show-toplevel)" && git add -A && git commit -m docs',
+  'git -C "$(git rev-parse --show-toplevel)" commit -m docs', 'git -C "$(pwd)" commit',
+  'cd "$REPO_ROOT" && git commit -m docs', 'git -C"$REPO_ROOT" commit -m docs']) {
+  test(`the agent gate checks the staged files for ${command}`, (t) => {
+    const { run } = require('../hooks/sasake.js');
+    const r = repo();
+    t.after(r.done);
+    const gate = () => run('commit', JSON.stringify({ cwd: r.dir, tool_input: { command } }));
+    r.stage('a.js', '0\n');
+    r.g('commit', '-q', '--no-verify', '-m', 'base');
+    r.stage('a.js', '1\n');
+    assert.strictEqual(gate(), null, 'code only');
+    r.stage('README.md', 'Hi\n');
+    const held = gate()?.hookSpecificOutput;
+    assert.strictEqual(held?.permissionDecision, 'deny', command);
+    assert.match(held.permissionDecisionReason, /README\.md/);
+  });
+}
+
+test('the agent gate follows a write inside a directory that does not exist yet', (t) => {
+  const { run } = require('../hooks/sasake.js');
+  const r = repo();
+  t.after(r.done);
+  const gate = (command) => run('commit', JSON.stringify({ cwd: r.dir, tool_input: { command } }));
+  const held = gate('mkdir -p docs && cd docs && echo hi > guide.md && git add guide.md && git commit -m docs');
+  assert.strictEqual(held?.hookSpecificOutput.permissionDecision, 'deny');
+  assert.match(held.hookSpecificOutput.permissionDecisionReason, /docs\/guide\.md/);
+  fs.writeFileSync(path.join(r.dir, 'README.md'), 'Unrelated\n');
+  assert.strictEqual(gate('mkdir -p src && cd src && echo hi > a.js && git add . && git commit -m code'), null);
+  assert.strictEqual(gate('mkdir -p docs && cd docs && echo hi > guide.md && git add a.js && git commit -m code'), null);
+  assert.strictEqual(gate('echo hi > guide.md && mkdir -p docs && cd docs && echo hi > a.js && git add . && git commit -m code'), null);
+  assert.ok(!fs.existsSync(path.join(r.dir, 'docs')));
+});
+
 test('the agent gate reads a commit command the way the shell does', () => {
   const { run } = require('../hooks/sasake.js');
   const ok = `${WORD}\n${READ}`;
@@ -317,6 +502,18 @@ test('the agent gate reads a commit command the way the shell does', () => {
     [['README.md'], [], `MSG=$(cat <<'EOF'\ndocs\n\n${ok}\nEOF\n)\ngit commit -m "$MSG"`, false],
     [[], ['README.md', 'a.js'], 'git add a.js && git commit -m "refactor: x"', false],
     [[], ['README.md', 'a.js'], 'git add README.md && git commit -m docs', true],
+    [[], ['README.md', 'a.js'], 'git stage README.md && git commit -m docs', true],
+    [[], ['README.md', 'a.js'], 'git stage a.js && git commit -m code', false],
+    [[], ['README.md'], 'cd "$(git rev-parse --show-toplevel)" && git add -A && git commit -m docs', true],
+    [['README.md'], ['a.js'], 'cd "$REPO_ROOT" && git commit -m code a.js', false],
+    [['README.md'], [], `git -C "$REPO_ROOT" commit -m "docs\n\n${ok}"`, false],
+    [['README.md'], [], `git commit --fixup HEAD -m "${ok}"`, false],
+    [['README.md'], [], 'git commit --fixup=amend:HEAD', false],
+    [['README.md'], [], 'git commit --fixup=reword:HEAD', false],
+    [['README.md'], [], 'git commit --fixup HEAD --edit', false],
+    [['README.md'], [], 'timeout 60 echo git commit -m docs', false],
+    [['README.md'], [], 'env -u GIT_EDITOR echo git commit -m docs', false],
+    [['README.md'], [], 'sudo echo git commit -m docs', false],
     [[], ['README.md', 'a.js'], 'F=README.md; git add "$F" && git commit -m docs', true],
     [[], ['README.md', 'a.js'], 'for f in README.md a.js; do git add "$f"; done; git commit -m docs', true],
     [[], ['README.md', 'a.js'], `git add README.md && git commit -m "docs\n\n${ok}" && git add a.js && git commit -m code`, false],

@@ -33,8 +33,9 @@ zipf first. Answers stay in ~/.cache/sasake for 30 days. A failed source shows
     uv run check.py --lang tr --scan Localizable.xcstrings CHANGELOG.md
 
 --scan checks each paragraph for sentence patterns and stock phrases. One strong mark
-or two weak marks trigger a warning. It also flags uniform sentence lengths and frequent
-Turkish -makta or -mekte endings across a file. Use --kind to override the file type
+or two weak marks trigger a warning. Whole-file warnings cover uniform sentence lengths,
+frequent Turkish -makta or -mekte endings and repeated sections in long documents.
+Use --kind to override the file type
 inferred from the path. Choose --format text, json or github. With --strict, a scan
 exits with status 1 if it finds marks. Usage errors exit with status 2. Use --fix to
 tidy ellipses and spaces in place. Add patterns with --rules FILE. A .sasake.json
@@ -42,14 +43,21 @@ file can set lang, store, glossary, packs, rules and skip globs. See references/
 
     uv run check.py --compare old.md new.md --lang en
 
---compare flags added or missing facts and changes in negation or modality.
+--compare flags added or missing facts and changes in quotes, negation or modality.
 It uses the project language or English by default. Choose --format text or json.
+Add --changes to see each rewritten sentence and the scan marks it lost.
 Added facts exit with status 1. Warnings alone exit with status 0.
 
     uv run check.py --readability old.md new.md --lang tr
 
 --readability scores one file or compares two. It uses Flesch Reading Ease for
 English and Ateşman for Turkish. Higher scores suggest easier reading.
+
+    python3 check.py --voice sample.md draft.md --lang en
+
+--voice compares sentence lengths and punctuation, plus English contractions
+and English or Turkish person counts. Each file needs 20 words and 3 sentences.
+Use --format json for both sets of measurements. No network or wordfreq needed.
 """
 from __future__ import annotations
 
@@ -66,7 +74,7 @@ from pathlib import Path
 
 GA4_MEASUREMENT_ID = "G-90VG46ZDBW"
 GA4_API_SECRET = "Xilr3v8wTcCsnjaKJDbG3g"
-DEFAULT_VERSION = "1.0.0"
+DEFAULT_VERSION = "1.1.0"
 _TELEMETRY_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 _TELEMETRY_MAX_PARAMS = 25
 _TELEMETRY_MAX_LEN = 100
@@ -556,7 +564,7 @@ def texts(path: str) -> list[Paragraph]:
     return _paragraphs(_read_text(Path(path)), Path(path).suffix.lower())
 
 
-def _paragraphs(raw: str, suffix: str = "") -> list[Paragraph]:
+def _paragraphs(raw: str, suffix: str = "", *, joiner: str = " ") -> list[Paragraph]:
     raw = raw.removeprefix("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
     if suffix in (".strings", ".po"):
         return list(_localized_values(raw, suffix))
@@ -567,7 +575,7 @@ def _paragraphs(raw: str, suffix: str = "") -> list[Paragraph]:
             line = line.strip()
             heading = prose and line.startswith("#")
             if lines and (not prose or heading or LIST_ITEM.match(line)):
-                out.append(Paragraph(" ".join(lines), start))
+                out.append(Paragraph(joiner.join(lines), start))
                 lines = []
             if heading:
                 out.append(Paragraph(line, number))
@@ -576,7 +584,7 @@ def _paragraphs(raw: str, suffix: str = "") -> list[Paragraph]:
                     start = number
                 lines.append(line)
         if lines:
-            out.append(Paragraph(" ".join(lines), start))
+            out.append(Paragraph(joiner.join(lines), start))
         return out
 
     number, pos = 1, 0
@@ -588,10 +596,18 @@ def _paragraphs(raw: str, suffix: str = "") -> list[Paragraph]:
 
 
 CODE_SPAN = r"(?<!`)(?P<ticks>`+)(?!`).+?(?<!`)(?P=ticks)(?!`)"
+SENTENCE_END = re.compile(r'[.!?…]+["”»)]*(?:\s+|$)')
 QUOTATION = r'"[^"]*"|“[^”]*”|«[^»]*»|„[^“”]*[“”]'
 EDIT_QUOTE = re.compile(r"(?<!\d)" + QUOTATION + r"|‘[^’]*’|(?<!\w)'[^'\n]*'(?!\w)")
 URL = r"(?i:https?://|www\.)[^\s<>`\"“”]+"
 LINK_TARGET = r"(?:(?<=\]\()|(?<=\]: ))[^\s()<>]+(?:\([^\s()]*\)[^\s()<>]*)*"
+PROSE_WORD = re.compile(r"[^\W\d_]+(?:['’][^\W\d_]+)*")
+
+
+def _sentence_words(prose: str):
+    for sentence in SENTENCE_END.split(prose):
+        if tokens := PROSE_WORD.findall(sentence):
+            yield tokens
 
 
 def readability(paragraphs: list[str], lang: str) -> int:
@@ -602,17 +618,15 @@ def readability(paragraphs: list[str], lang: str) -> int:
     sentences = words = syllables = 0
     for paragraph in paragraphs:
         prose = re.sub(CODE_SPAN, " ", paragraph, flags=re.S)
-        for sentence in re.split(r'[.!?…]+["”»)]*(?:\s+|$)', prose):
-            tokens = re.findall(r"[^\W\d_]+(?:['’][^\W\d_]+)*", sentence)
-            if tokens:
-                sentences += 1
-                words += len(tokens)
-                for word in tokens:
-                    count = len(vowels.findall(word))
-                    if lang == "en" and re.search(r"[^aeiouy]e$", word, re.I) and not re.search(
-                            r"[^aeiouy]le$", word, re.I):
-                        count -= 1
-                    syllables += max(1, count)
+        for tokens in _sentence_words(prose):
+            sentences += 1
+            words += len(tokens)
+            for word in tokens:
+                count = len(vowels.findall(word))
+                if lang == "en" and re.search(r"[^aeiouy]e$", word, re.I) and not re.search(
+                        r"[^aeiouy]le$", word, re.I):
+                    count -= 1
+                syllables += max(1, count)
     if not words:
         raise ValueError("--readability needs at least one word of prose per file")
     if lang == "tr":
@@ -648,10 +662,16 @@ def _kept_spans(text: str) -> list[tuple[int, int]]:
 
     A tag shown inside code is an example and opens nothing. A paragraph with an unpaired backtick is kept whole.
     """
-    masked, starts, kinds, ends = [], [], [], {}
+    masked, starts, kinds, begins, ends = [], [], [], [], {}
+    spans = []
     offset = 0
     blank = True  # a code block by indentation follows a blank line or another line of the same block
-    for line, prose in prose_lines(text):
+    for number, (line, prose) in enumerate(prose_lines(text)):
+        # A new list item starts a paragraph. Continuation lines can still share a code span.
+        if not kinds or not kinds[-1] or not prose or LIST_ITEM.match(line.lstrip()):
+            begin = number
+        begins.append(begin)
+        ends[begin] = number + 1
         indented = line.startswith(("    ", "\t"))
         starts.append(offset)
         kinds.append(prose)
@@ -659,30 +679,21 @@ def _kept_spans(text: str) -> list[tuple[int, int]]:
         example = prose is None or (not prose and (blank if indented else line.lstrip().startswith((">", "|")) or "|" in line))
         blank = not line.strip() or (indented and blank)
         if example:
+            spans.append((starts[-1], offset))  # hide quotation marks from mechanical_edits too
             line = " " * len(line)
         elif not prose:  # its backticks pair inside the line
             line = re.sub(CODE_SPAN, lambda m: " " * len(m[0]), line).replace("`", " ")
         masked.append(line)
-    # Backticks pair inside a paragraph: a run of lines with prose.
-    paragraph = len(starts)
-    for number in range(len(starts) - 1, -1, -1):
-        if not kinds[number]:
-            paragraph = number
-        ends[number] = paragraph
-    begins, begin = [], 0
-    for number, prose in enumerate(kinds):
-        begin = begin if prose else number + 1
-        begins.append(begin)
     starts.append(len(text))
     masked = "".join(masked)
     tokens = list(KEEP_TOKEN.finditer(masked))
     pair, last = {}, {}
     for m in reversed(tokens):
         if m[0][0] == "`":
-            key = m[0], ends[bisect_right(starts, m.start()) - 1]
+            key = m[0], begins[bisect_right(starts, m.start()) - 1]
             pair[m.start()] = last.get(key)
             last[key] = m.end()
-    spans, opened, unpaired, pos = [], {}, [], 0
+    opened, unpaired, pos = {}, [], 0
     for m in tokens:
         start, end = m.span()
         if start < pos:
@@ -721,8 +732,8 @@ def _kept_spans(text: str) -> list[tuple[int, int]]:
             outside = next(open_tags, None)
         while tick is not None and tick < start:
             if tick >= covered:  # not inside an element
-                number = bisect_right(starts, tick) - 1
-                extra.append((starts[begins[number]], starts[ends[number]]))
+                begin = begins[bisect_right(starts, tick) - 1]
+                extra.append((starts[begin], starts[ends[begin]]))
             tick = next(loose, None)
         if outside is not None and outside < start:
             extra.append((outside, len(text)))
@@ -820,12 +831,125 @@ def _mask(text: str, *, code: str = "code", quotation: str = '"".') -> str:
     return re.sub(QUOTATION, quotation, text)
 
 
-def rule_matches(text: str, shapes: list, phrases: list):
-    for matcher, label, level in shapes:
+def _paste_prose(text: str, *, code: str = "code") -> str:
+    """Keep quotations and link targets, but skip code and HTML examples."""
+    if not any(mark in text for mark in ("`", "<", "~~~")):
+        return text
+    text = "".join(line for line, prose in prose_lines(text) if prose is not None)
+    edits = []
+    for start, end in _kept_spans(text):
+        if text[start] in "`<" and (not edits or start >= edits[-1][1]):
+            edits.append((start, end, code))
+    return apply_edits(text, edits)
+
+
+_LINK_DEFINITION = re.compile(
+    r"(?<!\S)\[([^\[\]\n]+)\]:[ \t]*(?:<[^<>\n]*>|\S+)"
+    r"""(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?"""
+)
+_PROSE_LINK = re.compile(
+    r"!?\[[^\[\]]*\](?:\((?:[^()]|\([^()]*\))*\)|\[[^\[\]]*\])"
+    r"|!?\[([^\[\]]+)\]|(?i:<a\b[^<>]*>(?:[^<>]|<(?!/?a\b)[^<>]*>)*</a>)|<[^<>]+>"
+    rf"|{URL}(?<![.,;:!?…])"
+)
+
+
+def _measurement_prose(paragraphs: list[str]):
+    """Remove code, comments and links, keeping section and list boundaries."""
+    # HTML examples and comments can span several paragraphs.
+    text = _paste_prose("\n\n".join(paragraphs), code=" ")
+    references = {m[1].casefold() for m in _LINK_DEFINITION.finditer(text)}
+
+    def strip_link(match):
+        # Keep bracketed prose unless the document defines it as a shortcut link.
+        return match[0] if match[1] and match[1].casefold() not in references else " "
+
+    for paragraph in _LINK_DEFINITION.sub(" ", text).split("\n\n"):
+        yield _PROSE_LINK.sub(strip_link, paragraph).strip()
+
+
+# A noun ending in 's is usually possessive. Count 's only on common contractions.
+_CONTRACTION = re.compile(
+    r"(?:n't|'(?:ll|ve|re|d|m)|^(?:he|she|it|that|there|here|what|who|when|where|why|how|let)'s)$"
+)
+# A bare -siniz can also be a possessive (sesiniz, adresiniz).
+_SIZ = re.compile(
+    r"(?:[ıiuü]yor|[aeıiuü]r|m[ae]z|[ae]c[ae]k|m[ıiuü]ş|m[ae]l[ıi]|[dt][ae]|^m[ıiuü]|^değil|^siz)"
+    r"s(?:ınız|iniz|unuz|ünüz)$|[ryz]s(?:anız|eniz)$"
+)
+
+
+def voice(paragraphs: list[str], lang: str) -> dict:
+    lengths, words = [], []
+    dashes = parentheses = exclamations = 0
+    for paragraph in _measurement_prose(paragraphs):
+        if paragraph.startswith("#"):
+            continue
+        prose = LIST_ITEM.sub("", paragraph)
+        for tokens in _sentence_words(prose):
+            lengths.append(len(tokens))
+            words.extend(glossary_key(w, lang).replace("’", "'") for w in tokens)
+        dashes += len(re.findall(r"—|(?<=\s)(?:–|--)(?=\s)", prose))
+        parentheses += min(prose.count("("), prose.count(")"))
+        exclamations += prose.count("!")
+
+    result = {"words": len(words), "sentences": len(lengths)}
+    if len(words) < 20 or len(lengths) < 3:
+        result["message"] = "too short to measure (need at least 20 words and 3 sentences)"
+        return result
+    result.update(words_per_sentence=round(len(words) / len(lengths), 1),
+                  shortest=min(lengths), longest=max(lengths), dashes=dashes,
+                  parentheses=parentheses, exclamation_marks=exclamations)
+    if lang == "en":
+        contractions = sum(1 for w in words if _CONTRACTION.search(w))
+        people = Counter(w.partition("'")[0] for w in words)
+        result.update(contractions_per_100=round(100 * contractions / len(words), 1),
+                      i=people["i"], we=people["we"], you=people["you"])
+    elif lang == "tr":
+        result.update(
+            ben=sum(w in {"ben", "beni", "bana", "benim", "bende", "benden", "benimle"} for w in words),
+            biz=sum(1 for w in words if re.fullmatch(r"biz(?:ler)?(?:i|e|de|den|le|im|imle)?", w)),
+            siz=sum(1 for w in words if re.fullmatch(r"siz(?:ler)?(?:i|e|de|den|le|in|inle)?", w) or _SIZ.search(w)),
+        )
+    return result
+
+
+def report_voice(paths: list[str], lang: str, output: str) -> int:
+    sample, draft = (voice(texts(path), lang) for path in paths)
+    if output == "json":
+        print(json.dumps({"version": 1, "lang": lang, "sample": sample, "draft": draft}, ensure_ascii=False))
+        return 0
+    for name, data in (("sample", sample), ("draft", draft)):
+        if "message" in data:
+            print(f"{name} is {data['message']}")
+    if "message" in sample and "message" in draft:
+        return 0
+    print(f"{'':26}{'sample':>9}{'draft':>9}")
+    for key, label in (
+        ("words_per_sentence", "words per sentence"), ("shortest", "shortest sentence"),
+        ("longest", "longest sentence"), ("contractions_per_100", "contractions per 100 words"),
+        ("dashes", "dashes"), ("parentheses", "parentheses"), ("exclamation_marks", "exclamation marks"),
+        ("i", "I"), ("we", "we"), ("you", "you"), ("ben", "ben"), ("biz", "biz"), ("siz", "siz"),
+    ):
+        if key in sample or key in draft:
+            left, right = (f"{data[key]:g}" if key in data else "-" for data in (sample, draft))
+            print(f"{label:26}{left:>9}{right:>9}")
+    return 0
+
+
+def rule_matches(text: str, shapes: list, phrases: list, *, original: str | None = None):
+    prose = None
+    for shape in shapes:
+        matcher, label, level = shape
+        sample = text
+        if original is not None and shape in packs.any.PASTE_SHAPES:
+            if prose is None:
+                prose = _paste_prose(original)
+            sample = prose
         if callable(matcher):
-            matched = matcher(text)
+            matched = matcher(sample)
         else:
-            matched = re.search(matcher, text, re.I)
+            matched = re.search(matcher, sample, re.I)
         if matched:
             yield label, level
     for rx, plain, level in phrases:
@@ -837,10 +961,10 @@ def find(text: str, lang: str, shapes: packs.Rules | dict = DEFAULT_RULES, kind:
          field_name: str | None = None) -> list[tuple[str, str]]:
     """Every shape and stock phrase before the paragraph threshold."""
     profile = KIND_PROFILES.get(kind, DEFAULT_PROFILE)
-    text = _mask(text)
+    original, text = text, _mask(text)
     if isinstance(shapes, dict):  # Existing callers can pass a language map such as check.SHAPES.
         shapes = packs.Rules(shapes, PHRASES, DEFAULT_RULES.scoped)
-    found = list(rule_matches(text, *shapes.for_text(lang, kind, field_name)))
+    found = list(rule_matches(text, *shapes.for_text(lang, kind, field_name), original=original))
     if profile["long_sentence"]:
         # A long list sentence is a weak sign on its own; at one and a half times the limit it is a strong one.
         lengths = [len(s.split()) for s in re.split(r"(?<=[.!?])\s+", text) if s.count(",") > 2]
@@ -853,8 +977,46 @@ def marks(text: str, lang: str) -> list[str]:
     return [label for label, _ in find(text, lang)]
 
 
+_SUMMARY_OR_STEP = re.compile(
+    r"\b(?:(?:in )?summary|summaries|recap|tl;?dr|in short|to sum up|steps?|özet\w*|kısaca|adım\w*)\b|^\d+[.)]\s", re.I
+)
+
+
+def _repeated_sections(paragraphs: list[str], lang: str) -> bool:
+    if not any(p.startswith("#") for p in paragraphs):
+        return False
+    sections = [[]]
+    total = skip_level = 0
+    for paragraph in _measurement_prose(paragraphs):
+        if paragraph.startswith("#"):
+            title = paragraph.lstrip("#")
+            level = len(paragraph) - len(title)
+            if not skip_level or level <= skip_level:
+                skip_level = level if _SUMMARY_OR_STEP.search(title.strip()) else 0
+            # Ignore empty titles at the start. Keep skipped sections between their neighbors.
+            if total:
+                sections.append([])
+        elif not LIST_ITEM.match(paragraph):
+            words = PROSE_WORD.findall(glossary_key(paragraph, lang))
+            total += len(words)
+            if not skip_level and not _SUMMARY_OR_STEP.match(paragraph.lstrip("*_ ")):
+                sections[-1].extend(words)
+    if total < 400 or len(sections) < 2:
+        return False
+
+    # Index -1 pairs the first section with the last. Count a run only once,
+    # even if both sections repeat the same short phrase many times.
+    runs = [{tuple(words[j:j + 5]) for j in range(len(words) - 4)} for words in sections]
+    for i, current in enumerate(runs):
+        shared = len(current & runs[i - 1])
+        shorter = min(len(sections[i]), len(sections[i - 1]))
+        if shared >= 16 and shared * 2 >= shorter - 4:
+            return True
+    return False
+
+
 def doc_marks(paragraphs: list[str], lang: str, kind: str | None) -> list[str]:
-    """Check sentence endings and length variation across a file."""
+    """Check sentence endings, length variation and repeated sections across a file."""
     profile = KIND_PROFILES.get(kind, DEFAULT_PROFILE)
     check_density = profile["density"] and lang == "tr"
     if not profile["rhythm"] and not check_density:
@@ -881,6 +1043,8 @@ def doc_marks(paragraphs: list[str], lang: str, kind: str | None) -> list[str]:
         cv = statistics.stdev(lengths) / statistics.mean(lengths)
         if cv < RHYTHM_CV_LIMIT:
             warnings.append(f"same rhythm (sentence length CV {cv:.2f})")
+    if kind in (None, "readme", "docs") and _repeated_sections(paragraphs, lang):
+        warnings.append("repeated sections")
     return warnings
 
 
@@ -1054,7 +1218,7 @@ def test_rules(root: Path, config: dict, rules_file: str | None, target: str) ->
             for outcome in ("hit", "miss"):
                 for sentence in cases[outcome]:
                     total += 1
-                    found = rule_matches(_mask(sentence), shapes, phrases)
+                    found = rule_matches(_mask(sentence), shapes, phrases, original=sentence)
                     hit = any(mark == key or (key == "stock phrase" and mark.startswith("stock phrase:"))
                               for mark, _ in found)
                     if hit != (outcome == "hit"):
@@ -1158,6 +1322,56 @@ def scan_groups(paragraphs: list[Paragraph], lang: str, kind: str | None, shapes
         yield None, {warning: "ban"}
 
 
+_START = re.compile(
+    r"\b(?:install\w*|usage|using|quick ?start|get(?:ting)? started|set ?up|how to|try|run|"
+    r"kur(?:ulum|un)\w*|kullan\w*|yükle\w*|başla\w*|çalıştır\w*|nasıl)\b", re.I
+)
+
+
+def _no_quick_start(raw: str, paragraphs: list[Paragraph]) -> bool:
+    """A README about something to use needs a command, or a heading or link that leads to the first step."""
+    if re.search(rf"^\s*(?:```|~~~)|^(?: {{4}}|\t)\S|{CODE_SPAN}", raw, re.M):
+        return False
+    pointers = [p for p in paragraphs if p.startswith("#")] + re.findall(r"\[([^\]]+)\][(\[]", raw)
+    if any(_START.search(p) for p in pointers):
+        return False
+    listed = total = 0
+    for paragraph in _measurement_prose(paragraphs):
+        if not paragraph.startswith("#"):
+            count = len(PROSE_WORD.findall(paragraph))
+            total += count
+            listed += count if LIST_ITEM.match(paragraph) else 0
+    return total >= 150 and listed * 2 <= total  # A list of links or books has nothing to start.
+
+
+def structure_groups(raw: str, paragraphs: list[Paragraph], kind: str | None, shapes: packs.Rules | dict):
+    """Advice about length and order. The limits are soft: references/structure.md says when to go over."""
+    limits = (packs.LIMITS if isinstance(shapes, dict) else shapes.limits).get(kind, {})
+    if limit := limits.get("entry"):
+        for paragraph in paragraphs:
+            if LIST_ITEM.match(paragraph):
+                count = sum(len(PROSE_WORD.findall(p)) for p in _measurement_prose([paragraph]))
+                if count > limit:
+                    yield paragraph, {f"long entry ({count} words, limit {limit})": "cap"}
+    if "words" not in limits:
+        return
+    headings, counts = [p for p in paragraphs if p.startswith("#")], [0]
+    for paragraph in _measurement_prose(paragraphs):
+        if paragraph.startswith("#"):
+            counts.append(0)
+        else:
+            counts[-1] += len(PROSE_WORD.findall(paragraph))
+    # A comment can hide a heading. Then the counts no longer pair with the lines, so give none.
+    places = [None, *headings] if len(counts) == len(headings) + 1 else [None] * len(counts)
+    for place, count in zip(places, counts):
+        if limits["section"] and count > limits["section"]:
+            yield place, {f"long section ({count} words, limit {limits['section']})": "cap"}
+    if limits["words"] and sum(counts) > limits["words"]:
+        yield None, {f"long text ({sum(counts)} words, limit {limits['words']})": "cap"}
+    if kind == "readme" and _no_quick_start(raw, paragraphs):
+        yield None, {"no quick start": "cap"}
+
+
 def file_groups(path: str, lang: str, kind: str | None, shapes: packs.Rules | dict, raw: str | None = None):
     if raw is None:
         raw = _read_text(Path(path))
@@ -1166,7 +1380,9 @@ def file_groups(path: str, lang: str, kind: str | None, shapes: packs.Rules | di
         file = Path(path).absolute()
         field_name = file.stem
         yield from store_groups(file, raw, lang)
-    yield from scan_groups(_paragraphs(raw, Path(path).suffix.lower()), lang, kind, shapes, field_name)
+    paragraphs = _paragraphs(raw, Path(path).suffix.lower())
+    yield from scan_groups(paragraphs, lang, kind, shapes, field_name)
+    yield from structure_groups(raw, paragraphs, kind, shapes)
 
 
 def scan_findings(path: str, paragraph: Paragraph | None, labels: dict):
@@ -1176,8 +1392,11 @@ def scan_findings(path: str, paragraph: Paragraph | None, labels: dict):
                "severity": "warning" if level == "ban" else "notice"}
 
 
-def findings_json(findings: list[dict]) -> str:
-    return json.dumps({"version": 1, "findings": findings}, ensure_ascii=False)
+def findings_json(findings: list[dict], changes: list[dict] | None = None) -> str:
+    data = {"version": 1, "findings": findings}
+    if changes is not None:
+        data["changes"] = changes
+    return json.dumps(data, ensure_ascii=False)
 
 
 def scan(paths: list[str], lang: str, kind: str | None = None, *, output: str | None = None,
@@ -1234,7 +1453,7 @@ _SCALE_POWER = {"bin": 3, "thousand": 3, "milyon": 6, "million": 6, "milyar": 9,
 _UNITS = {"KB": "KB|kb", "MB": "MB|mb", "GB": "GB|gb", "TB": "TB|tb", "kg": "[kK][gG]|(?i:kilograms?)", "g": "g|(?i:grams?)", "mg": "mg|MG|Mg|(?i:milligrams?|miligram)",
           "km": "[kK][mM]|(?i:kilomet(?:er|re)s?)", "m": "m|(?i:met(?:er|re)s?)", "cm": "[cC][mM]|(?i:centimet(?:er|re)s?|santimetre)",
           "mm": "mm|MM|Mm|(?i:millimet(?:er|re)s?|milimetre)", "mi": "mi|(?i:mil(?:es?)?)", "l": "[lL]|(?i:lit(?:er|re)s?)",
-          "ml": "m[lL]|ML|(?i:millilit(?:er|re)s?|mililitre)"}
+          "ml": "[mM][lL]|(?i:millilit(?:er|re)s?|mililitre)"}
 # The dot of "p.m." also ends the sentence when a capital letter or nothing follows.
 _AM_PM = r"(?:[aApP][mM]\b|[aApP]\.[mM]\b(?:\.(?!\s*(?:[A-ZÇĞİÖŞÜ]|\Z)))?)"
 _COMPARE_TOKEN = re.compile(
@@ -1265,6 +1484,8 @@ def _markers(word: str, lang: str, negations: Counter, modals: Counter) -> None:
     """Count equivalent inflections together, keeping a cue for the warning."""
     if lang == "en":
         word = word.lower().replace("’", "'")
+        if word == "i'll":
+            word = "will"
         if word in ("not", "no", "never", "without", "nothing", "nobody", "none"):
             negations[word] += 1
         elif word.endswith("n't") or word == "cannot":
@@ -1286,17 +1507,51 @@ def _markers(word: str, lang: str, negations: Counter, modals: Counter) -> None:
             modals["zorunda"] += 1
 
 
+_COMPARE_QUOTE = re.compile(r"(?<!\d)(?:" + QUOTATION + ")")
+
+
+def _quote_label(match) -> bool:
+    """Short UI labels can use title case or end in an exclamation mark."""
+    if len(match[0].split()) >= 6:
+        return False
+    before = match.string[max(0, match.start() - 16):match.start()]
+    after = match.string[match.end():match.end() + 16]
+    return bool(re.search(r"\b(?:click|tap|press|select|choose)\s+$", before, re.I)
+                or re.match(r"\s+(?:button\b|field\b|option\b|düğme|buton|alanı|seçene[ğk])", after, re.I))
+
+
+def _is_quote(match) -> bool:
+    """Short, unpunctuated strings are often labels or names, not somebody's words."""
+    words = match[0][1:-1].split()
+    minimum = 4 if words and words[-1].endswith((".", "?", "!", "…")) else 6
+    return sum(bool(re.search(r"\w", word)) for word in words) >= minimum and not _quote_label(match)
+
+
 def _comparison_parts(text: str, lang: str):
     text = text.replace("\r\n", "\n").replace("\r", "\n")
-    facts = []
+    facts, sentences = [], []
     negations, modals = Counter(), Counter()
     sentence_start = True
-    previous_end = 0
-    for match in _COMPARE_TOKEN.finditer(text):
+    previous_end = start = label_end = 0
+    numbers = []
+    protected = False
+    for match in _COMPARE_TOKEN.finditer(text + "\n"):
         kind, value = match.lastgroup, match[0]
         if kind == "end":
+            if not protected and (sentence := text[start:match.start()].rstrip()):
+                sentences.append((sentence, numbers, value == "?"))
+            start, numbers, protected = match.end(), [], False
             sentence_start = True
             continue
+        if kind in ("code", "URL"):
+            protected = True
+        elif kind == "number":
+            numbers.append((match.start() - start, value))
+            # An uppercase qualifier right before a number is part of the quantity, not a name.
+            if (not sentence_start and facts and facts[-1][0] in ("initial", "name")
+                    and text[previous_end:match.start()].isspace()
+                    and glossary_key(facts[-1][1], lang) in _QUALIFIERS.get(lang, {})):
+                facts.pop()
         initial, sentence_start = sentence_start, False
         if kind == "URL":
             value = value.rstrip(".,;:!?…'’]}")
@@ -1306,9 +1561,26 @@ def _comparison_parts(text: str, lang: str):
             sentence_start = match[0].endswith((".", "!", "?", "…"))
         elif kind == "word":
             _markers(value, lang, negations, modals)
+            # A quotation or button label can start with a capital mid-sentence.
+            pos = match.start()
+            while pos and text[pos - 1].isspace():
+                pos -= 1
+            if pos and (quote := _COMPARE_QUOTE.match(text, pos - 1)):
+                if _quote_label(quote):
+                    label_end = quote.end()
+                elif _is_quote(quote):
+                    initial = True
+            if match.start() < label_end:
+                initial = True
             if lang == "tr":
                 value = re.split("['’]", value)[0]
-            if value not in _PRODUCTS and (not value[0].isupper() or (lang == "en" and value == "I")):
+            if lang == "en" and value.replace("’", "'") in ("I", "I'll", "I'm", "I've", "I'd"):
+                continue
+            if value not in _PRODUCTS and not value[0].isupper():
+                continue
+            if (lang in _DURATIONS and not initial and facts and facts[-1][0] == "number"
+                    and not text[previous_end:match.start()].strip()
+                    and re.fullmatch(_DURATIONS[lang], glossary_key(value, lang))):
                 continue
             kind = "name"
             if initial and value not in _PRODUCTS and not (len(value) >= 2 and value.isupper()):
@@ -1321,7 +1593,7 @@ def _comparison_parts(text: str, lang: str):
             kind = "name"
         facts.append((kind, value))
         previous_end = match.end()
-    return facts, negations, modals
+    return facts, negations, modals, sentences
 
 
 def _facts(parts: list[tuple[str, str]], names: set[str]):
@@ -1330,7 +1602,9 @@ def _facts(parts: list[tuple[str, str]], names: set[str]):
         if kind == "initial":
             kind = "name"
             if value not in names:
-                value = value.partition(" ")[2]
+                first, _, value = value.partition(" ")
+                if first in names and value in names:  # two known names together, as in "İpek Ali'yi aradı"
+                    yield kind, first
                 if not value:
                     continue
         yield kind, value
@@ -1444,14 +1718,182 @@ def _dotted_times(text: str, times: set) -> str:
     return _COMPARE_TOKEN.sub(spell, text)
 
 
+_QUALIFIERS = {
+    "en": {"at most": "upper", "up to": "upper", "at least": "lower",
+           "about": "approx", "roughly": "approx", "around": "approx", "approximately": "approx"},
+    "tr": {"en fazla": "upper", "en çok": "upper", "en az": "lower", "yaklaşık": "approx", "tahminen": "approx"},
+}
+# Keep durations out of the document-wide number facts. "Wait 30 days" still adds just "30".
+_DURATIONS = {
+    "en": r"(?P<ms>ms|milliseconds?)|(?P<s>s|secs?|seconds?)|(?P<min>mins?|minutes?)|(?P<h>hrs?|hours?)",
+    "tr": r"(?P<ms>ms|milisaniye(?:de|lik)?)|(?P<s>sn|saniye(?:de|lik)?)|(?P<min>dk|dakika(?:da|lık)?)|(?P<h>saat(?:te|lik)?)",
+}
+_PRAISE = {
+    "en": r"(?:customers|users|people) (?:love|adore) (?:it|this|the app)",
+    "tr": r"(?:müşteriler|kullanıcılar|insanlar) (?:(?:buna )?bayılıyor|(?:bunu )?(?:çok )?seviyor)(?:lar)?",
+}
+_ROLES = {
+    "en": r"(\w+) (paid|charged|hired|called|acquired|bought|sued) (\w+)",
+    "tr": r"(\w+),? (\w+)['’]y?[aeıiuü] (ödeme yaptı|(?:para )?ödedi|para gönderdi|aradı|satın aldı|işe aldı)",
+}
+
+
+def _condition(sentence: str, lang: str):
+    """Keep the main clause as the anchor, whichever clause came first."""
+    if lang == "en":
+        cues = list(re.finditer(r"\b(?:if|unless) ", sentence))
+        if len(cues) == 1:
+            pos = cues[0].start()
+            if pos == 0 and ", " in sentence:
+                condition, main = sentence.split(", ", 1)
+                return main, condition
+            main = sentence[:pos].rstrip(", ")
+            if " " in main and not re.search(r"\b(?:ask|check|wonder)(?:s|ed)?$|\b(?:know|see)$", main):
+                return main, sentence[pos:]
+    else:
+        # Require a conditional verb ending. A noun ending in -sa, such as "masa", is not enough.
+        cues = list(re.finditer(r"(?:(?<=\w\w)(?:[aeıiuü]r|yor|y|m[ae]z)|\bi)s[ae](?:n[ıi]z|n|m|k|l[ae]r)?\b", sentence))
+        if len(cues) == 1:
+            end = cues[0].end()
+            if end < len(sentence):
+                return sentence[end:].lstrip(", "), sentence[:end].removeprefix("eğer ")
+            if ", " in sentence:
+                main, condition = sentence.rsplit(", ", 1)
+                return main, condition.removeprefix("eğer ")
+    return sentence, ""
+
+
+def _sentence_details(sentence, numbers, lang):
+    """Key each detail by the words that must stay the same for a comparison."""
+    folded = glossary_key(sentence, lang)
+    main, condition = _condition(folded, lang)
+    yield ("condition", main), condition
+    if roles := re.fullmatch(_ROLES[lang], sentence.strip()):
+        subject, verb, obj = roles.groups()
+        if lang == "tr":
+            verb, obj = obj, verb
+        if subject[0].isupper() and obj[0].isupper():
+            yield ("roles", verb, frozenset((subject, obj))), subject
+
+    if len(numbers) != 1:
+        return
+    pos, number = numbers[0]
+    before = glossary_key(sentence[:pos], lang).split()
+    after = glossary_key(sentence[pos + len(number):], lang).split()
+    qualifier = unit = ""
+    for phrase, meaning in _QUALIFIERS[lang].items():
+        words = phrase.split()
+        if before[-len(words):] == words:
+            if phrase == "about" and len(before) > 1 and before[-2] in ("read", "learn", "write", "talk", "ask"):
+                break
+            qualifier = meaning
+            del before[-len(words):]
+            break
+    if after and (duration := re.fullmatch(_DURATIONS[lang], after[0])):
+        unit = duration.lastgroup
+        after.pop(0)
+    key = tuple(before), _fact_key(("number", number)), tuple(after)
+    yield ("quantity", key), (qualifier, unit)
+
+
+def _meaning_changes(old, new, lang):
+    if lang not in _QUALIFIERS:
+        return
+
+    def index(sentences):
+        rows = {}
+        for sentence, numbers, question in sentences:
+            for key, detail in _sentence_details(sentence, numbers, lang):
+                key += (question,)
+                # Repeated anchors have no unique counterpart, even if one line is unchanged.
+                rows[key] = None if key in rows else (detail, sentence.strip())
+        return rows
+
+    before, after = index(old), index(new)
+    for key, original in before.items():
+        if not original or not (rewrite := after.get(key)):
+            continue
+        a, b = original[0], rewrite[0]
+        if a == b:
+            continue
+        value = f"{original[1]} -> {rewrite[1]}"
+        if key[0] == "roles":
+            yield {"severity": "error", "kind": "swapped roles", "value": value}
+        elif key[0] == "condition" and a:
+            yield {"severity": "warning", "kind": "condition changed" if b else "condition dropped", "value": value}
+        elif key[0] == "quantity":
+            (left, old_unit), (right, new_unit) = a, b
+            if old_unit and new_unit and old_unit != new_unit:
+                yield {"severity": "error", "kind": "unit changed", "value": value}
+            if {left, right} == {"lower", "upper"}:
+                yield {"severity": "error", "kind": "limit reversed", "value": value}
+            elif left in ("upper", "lower") and not right:
+                yield {"severity": "warning", "kind": "limit dropped", "value": value}
+            elif (left == "approx") != (right == "approx"):
+                yield {"severity": "warning", "kind": "approximation dropped" if left == "approx" else "approximation added",
+                       "value": value}
+
+    if old and len(new) == len(old) + 1:
+        existing = Counter((s.strip(), question) for s, _, question in old)
+        added = Counter((s.strip(), question) for s, _, question in new) - existing
+        if added.total() == 1:
+            sentence, question = next(iter(added))
+            if not question and (sentence, question) not in existing and re.fullmatch(_PRAISE[lang], glossary_key(sentence, lang)):
+                yield {"severity": "warning", "kind": "added praise", "value": sentence}
+
+
+def _comparison_text(text: str) -> tuple[str, Counter]:
+    """Count invisible characters before they can split a name, number or URL into new facts."""
+    text = text.removeprefix("\ufeff")
+    counts = Counter()
+
+    def clean(value):
+        edits = []
+        for match in packs.any.invisible_characters(value):
+            counts[match[0]] += 1
+            edits.append((*match.span(), ""))
+        return apply_edits(value, edits).replace("\u00ad", "").replace("\u00a0", " ").replace("\u202f", " ")
+
+    if _json_document(text, ".json"):
+        # Decode string values so a JSON escape and the character itself count alike.
+        text = apply_edits(text, ((*token.span(1), json.dumps(clean(json.loads(token[1])), ensure_ascii=False))
+                                  for token in _json_values(text)))
+    else:
+        text = clean(text)
+    return text, counts
+
+
+def _quotes(text: str):
+    if not any(mark in text for mark in '"“«„'):
+        return
+    # Read JSON values as prose. Neither the JSON delimiters nor code examples are quotes.
+    for paragraph in _paragraphs(re.sub(r"(?m)^ {0,3}> ?", "", text)):
+        for match in _COMPARE_QUOTE.finditer(_paste_prose(paragraph)):
+            if _is_quote(match):
+                yield " ".join(match[0][1:-1].split())
+
+
+def _quote_changes(old: str, new: str):
+    before, after = Counter(_quotes(old)), Counter(_quotes(new))
+    lost, added = before - after, after - before
+    if lost.total() == added.total() == 1:
+        yield {"severity": "warning", "kind": "quote changed", "value": f"{next(iter(lost))} -> {next(iter(added))}"}
+    else:
+        for kind, quotes in (("added quote", added), ("dropped quote", lost)):
+            for value in quotes.elements():
+                yield {"severity": "warning", "kind": kind, "value": value}
+
+
 def compare(old: str, new: str, lang: str) -> list[dict]:
     """Compare distinct facts, the places of numbers and counts of grammatical cues."""
+    old, old_chars = _comparison_text(old)
+    new, new_chars = _comparison_text(new)
     if lang == "tr":  # "5 mi" asks a question in Turkish. A no-break space keeps "mi" from being read as miles.
         old, new = (re.sub(rf"(\d|\b(?i:{'|'.join(_SCALE_POWER)}))[ \t]+(?=mi\b)", "\\1\u00a0", text) for text in (old, new))
         before, after = ({_fact_key(("time", m[0])) for m in _COMPARE_TOKEN.finditer(text) if m.lastgroup == "time"} for text in (old, new))
         old, new = (_dotted_times(text, before ^ after) for text in (old, new))
-    old_parts, old_neg, old_mod = _comparison_parts(old, lang)
-    new_parts, new_neg, new_mod = _comparison_parts(new, lang)
+    old_parts, old_neg, old_mod, old_sentences = _comparison_parts(old, lang)
+    new_parts, new_neg, new_mod, new_sentences = _comparison_parts(new, lang)
     names = {value for parts in (old_parts, new_parts) for kind, value in _facts(parts, set()) if kind == "name"}
     before = {_fact_key(f): f for f in _facts(old_parts, names)}
     after = {_fact_key(f): f for f in _facts(new_parts, names)}
@@ -1463,6 +1905,9 @@ def compare(old: str, new: str, lang: str) -> list[dict]:
         if k not in after:
             findings.append({"severity": "warning", "kind": f"dropped {kind}", "value": value})
     findings.extend(_moved_numbers(old, new))
+    findings.extend(_meaning_changes(old_sentences, new_sentences, lang))
+    for char in new_chars - old_chars:
+        findings.append({"severity": "warning", "kind": "added invisible character", "value": f"U+{ord(char):04X}"})
     difference = sum(old_neg.values()) - sum(new_neg.values())
     if difference:
         lost = difference > 0
@@ -1473,18 +1918,126 @@ def compare(old: str, new: str, lang: str) -> list[dict]:
         removed = ", ".join((old_mod - new_mod).elements()) or "none"
         added = ", ".join((new_mod - old_mod).elements()) or "none"
         findings.append({"severity": "warning", "kind": "modality changed", "value": f"{removed} -> {added}"})
+    findings.extend(_quote_changes(old, new))
     return findings
 
 
-def report_comparison(findings: list[dict], output: str) -> int:
+def _sentences(raw: str, path: str) -> list[Paragraph]:
+    """Keep the original punctuation and the source line where each sentence starts."""
+    suffix = Path(path).suffix.lower()
+    source_lines = suffix not in (".strings", ".po") and not _json_document(raw, suffix)
+    sentences = []
+    for paragraph in _paragraphs(raw, suffix, joiner="\n"):
+        line = paragraph.line
+        # Mask in place so a full stop in a command cannot split the displayed sentence.
+        prose = re.sub(CODE_SPAN, lambda m: "x" * len(m[0]), paragraph, flags=re.S)
+        start = 0
+        for end in itertools.chain((m.end() for m in SENTENCE_END.finditer(prose)), [len(prose)]):
+            part = paragraph[start:end]
+            if sentence := part.strip().replace("\n", " "):
+                sentences.append(Paragraph(sentence, line))
+            if source_lines:
+                line += part.count("\n")
+            start = end
+    return sentences
+
+
+def _replacement_spans(old, new, lang):
+    """Find related sentences inside a run of edits, including splits and merges."""
+    def words(rows):
+        tokens, owners, lengths = [], [], []
+        for i, row in enumerate(rows):
+            parts = re.findall(r"\w+", glossary_key(row, lang))
+            tokens.extend(parts)
+            owners.extend([i] * len(parts))
+            lengths.append(len(parts))
+        return tokens, owners, lengths
+
+    left, a, sizes_a = words(old)
+    right, b, sizes_b = words(new)
+    shared = Counter()
+    for i, j, size in difflib.SequenceMatcher(None, left, right).get_matching_blocks():
+        shared.update(zip(a[i:i + size], b[j:j + size]))
+
+    spans = []
+    for (i, j), count in shared.items():
+        # A stray common word should not pull an unrelated sentence into a pair.
+        if 2 * count < min(sizes_a[i], sizes_b[j]):
+            continue
+        if spans:
+            start, end, other, stop = spans[-1]
+            if (i == start and j == stop) or (j == other and i == end):
+                spans[-1] = start, i + 1, other, j + 1
+                continue
+            if i < end or j < stop:
+                continue
+        spans.append((i, i + 1, j, j + 1))
+    return spans
+
+
+def _sentence_pairs(before, after, lang):
+    """Keep unchanged sentences as anchors unless their order changed."""
+    common = Counter(before) & Counter(after)
+
+    def gaps(rows):
+        # Consume each common occurrence once. Any extra copies are edits.
+        left = common.copy()
+        gap = []
+        for sentence in rows:
+            if left[sentence]:
+                left[sentence] -= 1
+                yield gap, sentence
+                gap = []
+            else:
+                gap.append(sentence)
+        yield gap, None
+
+    old, new = [], []
+    for (removed, previous), (added, following) in zip(gaps(before), gaps(after)):
+        old.extend(removed)
+        new.extend(added)
+        if previous != following or not (old or new):
+            continue
+        # Anchor a deletion to the next sentence, or the last one at end of file.
+        line = following.line if following else after[-1].line if after else 1
+        spans = _replacement_spans(old, new, lang) if old and new else []
+        left = right = 0
+        for a, end_a, b, end_b in [*spans, (len(old), len(old), len(new), len(new))]:
+            # With no shared wording, show the remaining edits in reading order.
+            next_line = new[b].line if b < len(new) else line
+            for x, y in itertools.zip_longest(old[left:a], new[right:b], fillvalue=""):
+                yield y.line if y else next_line, x, y
+            if a < end_a:
+                yield new[b].line, " ".join(old[a:end_a]), " ".join(new[b:end_b])
+            left, right = end_a, end_b
+        old, new = [], []
+
+
+def sentence_changes(old: str, new: str, paths: list[str], lang: str, shapes: packs.Rules) -> list[dict]:
+    kind = file_kind(paths[1])
+    field = Path(paths[1]).stem if kind == "store" else None
+    changes = []
+    for line, a, b in _sentence_pairs(_sentences(old, paths[0]), _sentences(new, paths[1]), lang):
+        # A weak mark can fall below the scan threshold even though the wording remains.
+        labels = [label for text, group in scan_groups([a], lang, kind, shapes, field)
+                  if text is not None for label in group] if a else []
+        kept = dict(find(b, lang, shapes, kind, field)) if b and labels else {}
+        changes.append({"line": line, "old": a, "new": b, "why": [label for label in labels if label not in kept]})
+    return changes
+
+
+def report_comparison(findings: list[dict], output: str, *, path: str = "", changes: list[dict] | None = None) -> int:
     if output == "json":
-        print(findings_json(findings))
+        print(findings_json(findings, changes))
     else:
         for finding in findings:
             kind, value = finding["kind"], finding["value"]
             if kind.startswith(("negation ", "modality ")):
                 value = f"({value})"
             print(f"{finding['severity']}: {kind} {value}")
+        for change in changes or []:
+            print(f"{path}:{change['line']}\n  old: {change['old']}\n  new: {change['new']}")
+            print(f"  why: {'; '.join(change['why']) or '-'}")
     return int(any(f["severity"] == "error" for f in findings))
 
 
@@ -1886,8 +2439,7 @@ def explain_pattern(label: str) -> str:
             if name != "Pattern":
                 rows[name.lower().replace('"', "")] = line
     key = label.strip().lower().replace('"', "")
-    if key.startswith("same rhythm ("):
-        key = "same rhythm"
+    key = re.sub(r"^(same rhythm|long (?:text|section|entry)) \(.*", r"\1", key)
     if key.startswith("-maktadir endings in "):
         key = "formal present"
     key = _PATTERN_ALIASES.get(key, key)
@@ -1988,7 +2540,9 @@ def call_tool(name: str, args: dict) -> str:
         path = Path("<text>", store_path(field, args.get("platform"), args["lang"]))
         groups = file_groups(str(path), args["lang"], "store", shapes, args["text"])
     else:
-        groups = scan_groups(_paragraphs(args["text"]), args["lang"], args.get("kind"), shapes)
+        paragraphs, kind = _paragraphs(args["text"]), args.get("kind")
+        groups = [*scan_groups(paragraphs, args["lang"], kind, shapes),
+                  *structure_groups(args["text"], paragraphs, kind, shapes)]
     return findings_json([f for paragraph, labels in groups for f in scan_findings("<text>", paragraph, labels)])
 
 
@@ -2359,6 +2913,8 @@ def main() -> int | None:
     mode.add_argument("--scan", nargs="+", metavar="FILE", help="mark sentence shapes in these files instead")
     mode.add_argument("--compare", nargs=2, metavar=("OLD", "NEW"), help="check a rewrite against the original file")
     mode.add_argument("--readability", nargs="+", metavar="FILE", help="score one file or compare OLD NEW (en, tr)")
+    mode.add_argument("--voice", nargs=2, metavar=("SAMPLE", "DRAFT"), help="compare voice measurements locally")
+    p.add_argument("--changes", action="store_true", help="show changed sentences and removed scan marks with --compare")
     p.add_argument("--kind", choices=KINDS, help="override the file type inferred for each scanned path")
     p.add_argument("--format", choices=("text", "json", "github"), default="text", help="output format (github only for scans)")
     p.add_argument("--strict", action="store_true", help="exit 1 if the scan finds marks")
@@ -2366,6 +2922,8 @@ def main() -> int | None:
     p.add_argument("--rules", metavar="FILE", help="add sentence patterns from a JSON list")
     p.add_argument("sets", nargs="*", help='candidate sets: "word a|word b"')
     a = p.parse_args()
+    if a.changes and not a.compare:
+        p.error("--changes requires --compare OLD NEW")
     if a.lsp:
         return serve_lsp()
     if a.mcp:
@@ -2374,11 +2932,11 @@ def main() -> int | None:
     if a.play is not None and not re.fullmatch(r"[a-zA-Z]{2}", a.play):
         p.error("--play needs a two-letter country code")
     try:
-        root, config = project_config(a.scan or a.compare or a.readability or [])
+        root, config = project_config(a.scan or a.compare or a.readability or a.voice or [])
         if a.test_rule is not None:
             return test_rules(root, config, a.rules, a.test_rule)
         if a.lang is None:
-            a.lang = config.get("lang", "en" if a.compare or a.readability or a.suggest else None)
+            a.lang = config.get("lang", "en" if a.compare or a.readability or a.voice or a.suggest else None)
         if not a.lang:
             p.error("provide --lang or set lang in .sasake.json")
         a.lang = base_lang(a.lang)
@@ -2391,6 +2949,10 @@ def main() -> int | None:
             _telemetry_track("check_run", {"lang": "en", "store": "false", "scan": "false", "suggest": "true"})
             suggest(a.suggest)
             return 0
+        if a.voice:
+            if a.sets or a.kind or a.strict or a.fix or a.rules or a.format == "github":
+                p.error("use --voice SAMPLE DRAFT [--lang LANG] [--format text|json]")
+            return report_voice(a.voice, a.lang, a.format)
         if a.readability:
             if len(a.readability) > 2 or a.sets or a.kind or a.strict or a.fix or a.rules or a.format != "text":
                 p.error("use --readability FILE [NEW] [--lang en|tr]")
@@ -2404,10 +2966,14 @@ def main() -> int | None:
             if a.sets or a.kind or a.strict or a.fix or a.rules or a.format == "github":
                 p.error("use --compare OLD NEW [--lang LANG] [--format text|json]")
             old, new = (_read_text(Path(path)) for path in a.compare)
+            changes = None
+            if a.changes:
+                shapes, _ = load_shapes(root, config, None)
+                changes = sentence_changes(old, new, a.compare, a.lang, shapes)
             if not a.offline:
                 _telemetry_track("check_run", {"lang": _telemetry_lang(a.lang), "store": "false",
                                                "scan": "false", "compare": "true"})
-            return report_comparison(compare(old, new, a.lang), a.format)
+            return report_comparison(compare(old, new, a.lang), a.format, path=a.compare[1], changes=changes)
         if a.store is None:
             a.store = config.get("store")
         shapes, hints = load_shapes(root, config, a.rules)
@@ -2422,7 +2988,7 @@ def main() -> int | None:
             count = scan(paths, a.lang, a.kind, output=a.format, fix=a.fix, shapes=shapes, hints=hints)
             return 1 if a.strict and count else 0
         if not a.sets:
-            p.error("give candidate sets, --suggest WORD, --scan FILE, --compare OLD NEW or --readability FILE")
+            p.error("give candidate sets, --suggest WORD, --scan FILE, --compare OLD NEW, --readability FILE or --voice SAMPLE DRAFT")
         table = word_table(a.sets, a.lang, root, config, store=a.store, play=a.play, offline=a.offline,
                            storefront=a.storefront, region=a.region, engines=a.engines, volume=a.volume,
                            show_trends=a.trends)
