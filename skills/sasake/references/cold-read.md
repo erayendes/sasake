@@ -42,7 +42,7 @@ Severity:
 
 The rewrite keeps every fact, number, name, limit and condition, and adds nothing that is not in the line. If every line is fine, write "Findings: none".
 
-2. Score. Score the whole text from 1 to 10 on each axis, then add them up. End your answer with this block, filled in, and nothing after it:
+2. Score. Score the whole text from 1 to 10 on each axis, then add them up. If you score an axis under 6, the findings must include at least one line that shows why. End your answer with this block, filled in, and nothing after it:
 
 SCORE
 directness: <1-10>   (says the point first, no detours)
@@ -94,9 +94,9 @@ If the answer has no `SCORE` block or its total does not add up, ask the same re
    - **You know the fact the fix needs.** If the fix needs something you do not know (a price, a date, why a limit exists), ask the user. Do not invent it to close the finding.
 
    A minor finding is reader's taste unless you agree the new line is better. When in doubt about a major finding, treat it as real: the reader heard something.
-2. **Run another round** when a critical finding is left (not fixed and not rejected), or the total is under 35/50. Give the changed text to a new cold reader that never saw the earlier rounds. Put the findings you rejected so far, with their reasons, in its "Settled" line, so it does not raise them again without a new reason.
-3. **Stop** when no critical finding is left and the total is 35/50 or more. That round is PASSED. Do not run more rounds to chase minor findings: a reader can always find one more, and PASSED means nothing blocking is left.
-4. **Three rounds at most.** If the third round still has a critical finding left or a total under 35/50, the result is FAILED. Do not commit it: tell the user what is left and let them decide.
+2. **Run another round** when a critical finding is left (not fixed and not rejected), any axis is under 6/10, or the total is under 35/50. A good total does not make up for a weak axis: 9, 9, 9, 9 and 4 add up to 40, and the text still needs work. Give the changed text to a new cold reader that never saw the earlier rounds. Put the findings you rejected so far, with their reasons, in its "Settled" line, so it does not raise them again without a new reason.
+3. **Stop** when no critical finding is left, every axis is 6/10 or more and the total is 35/50 or more. That round is PASSED. Do not run more rounds to chase minor findings: a reader can always find one more, and PASSED means nothing blocking is left.
+4. **Three rounds at most.** If the third round still has a critical finding left, an axis under 6/10 or a total under 35/50, the result is FAILED. Do not commit it: tell the user what is left and let them decide.
 5. **Each language gets its own reader and its own rounds.** Never let one reader check a translation against its source.
 
 ## Evidence
@@ -123,6 +123,8 @@ An edit with no new wording (a typo, a link, a version number) needs no reader a
 Cold read (<lang>): none (typo fix)
 Soğuk okuma (tr): yok (yazım düzeltmesi)
 ```
+
+The line carries only the total, so the commit gate cannot see a weak axis: write FAILED when one is under 6/10.
 
 The commit gate holds a commit whose Cold read line says FAILED, says PASSED with no score, has a score under 35/50 or over 50/50, or only promises a reading ("pending", "TODO", "-", "yapılmadı"). A line in the old free form (no PASSED or FAILED) still passes for now, but write the new form.
 
