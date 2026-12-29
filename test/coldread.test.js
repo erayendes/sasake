@@ -143,4 +143,5 @@ test('missingNote keeps its 0.4.0 shape and shows the new line form', () => {
   const mixed = missingNote(['README.md'], ['"Word choice (<lang>):" block'], failed);
   assert.match(mixed, /has no "Word choice \(<lang>\):" block, and its cold read did not pass/);
   assert.match(mixed, /To fix it:\n {2}1\. /);
+  assert.match(mixed, /at least 6\/10 on each criterion/);
 });
