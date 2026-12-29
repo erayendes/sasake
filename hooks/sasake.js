@@ -791,7 +791,7 @@ const READ_EXAMPLE = 'Cold read (en): fresh subagent, 1 round, PASSED, 42/50';
 const failedList = (failed) => failed.map((r) => `"${r.line}" (${r.why})`).join(', ');
 const failedSteps = () => [
   'Fix the text: rewrite each line with a critical finding left, and the lines that pull the score down.',
-  'Run another cold read round with a new reader that never saw the draft (at most three rounds in all). It passes with no critical finding left and a score of 35/50 or more.',
+  'Run another cold read round with a new reader that never saw the draft (at most three rounds in all). To pass, the text must have no critical findings left and score at least 6/10 on each criterion and 35/50 in total.',
   'If a finding is only the reader\'s taste, keep the line and explain it: add "Rejected: <finding> (<why>)" under the Cold read line. Do not turn FAILED into PASSED without a new round; after three rounds, stop and ask the user.',
   `Write the new result on the Cold read line. Example:\n     ${READ_EXAMPLE}`,
 ];
@@ -1132,7 +1132,7 @@ function commentBody(report) {
     steps.push(`Add a \`Cold read (<lang>):\` line to the same message: reader, rounds, PASSED or FAILED, score out of 50. For example \`${READ_EXAMPLE}\`.`);
   }
   if (badRead) {
-    steps.push('For a failed cold read: fix the text, then run another round with a new reader (three rounds at most). It passes with no critical finding left and 35/50 or more. Write the new result on the Cold read line.');
+    steps.push('For a failed cold read: fix the text, then run another round with a new reader (three rounds at most). To pass, the text must have no critical findings left and score at least 6/10 on each criterion and 35/50 in total. Write the new result on the Cold read line.');
   }
   if (noWord || noRead) steps.push('For an edit with no word choice (typo, link, version), write `Word choice: none (<why>)` and `Cold read: none (<why>)`.');
   steps.push('Change the message with `git commit --amend` for the last commit, or `git rebase -i <base>` for an older one.');
