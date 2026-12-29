@@ -65,7 +65,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
-      - uses: erayendes/sasake@v1.1.0
+      - uses: erayendes/sasake@v1.2.0
 ```
 
 Keep `fetch-depth: 0`. The gate needs every commit in the pull request, and a shallow checkout has only the last one. The scan reports warnings. Add `with: { strict: 'true' }` to the sasake step to make those warnings fail the job. With `strict`, the job also fails if the scan cannot run, for example when `lang` is missing from `.sasake.json`. GitHub's own `setup-node` is the only action it uses, and it installs uv with pip.
@@ -85,7 +85,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
-      - uses: erayendes/sasake@v1.1.0
+      - uses: erayendes/sasake@v1.2.0
         with: { comment: 'true' }
 ```
 
@@ -96,7 +96,7 @@ The job needs `pull-requests: write` to post the comment. It uses its `GITHUB_TO
 ```yaml
 repos:
   - repo: https://github.com/erayendes/sasake
-    rev: v1.1.0
+    rev: v1.2.0
     hooks:
       - id: sasake-scan
       - id: sasake-commit-msg

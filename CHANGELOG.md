@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.0
+
+- To pass a cold read, a text now needs at least 6 out of 10 on each of the five criteria and 35 out of 50 in total. Before, a text could pass with one very low score if the others were high.
+- If the reader gives a score below 6, it also points to at least one line that explains the score.
+
 ## 1.1.0
 
 Every flag, every `.sasake.json` key and the `--format json` output from 1.0.0 still work.
